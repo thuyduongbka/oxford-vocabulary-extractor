@@ -1,0 +1,398 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { api } from "@/lib/client";
+import type { Provider, PublicSettings } from "@/lib/types";
+
+interface Env {
+  pushConfigured: boolean;
+  vapidPublicKey: string;
+  usingSupabase: boolean;
+  authDisabled: boolean;
+}
+type Resp = { settings: PublicSettings; env: Env };
+
+const PROVIDERS: { id: Provider; name: string; keyUrl: string; keyHint: string; suggestions: string[] }[] = [
+  {
+    id: "anthropic",
+    name: "Claude",
+    keyUrl: "https://console.anthropic.com/settings/keys",
+    keyHint: "sk-ant-…",
+    suggestions: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+  },
+  { id: "openai", name: "ChatGPT", keyUrl: "https://platform.openai.com/api-keys", keyHint: "sk-…", suggestions: [] },
+  {
+    id: "gemini",
+    name: "Gemini",
+    keyUrl: "https://aistudio.google.com/apikey",
+    keyHint: "AIza… hoặc AQ.…",
+    suggestions: ["gemini-3.5-flash", "gemini-flash-latest", "gemini-pro-latest"],
+  },
+];
+
+export default function SettingsPage() {
+  const [data, setData] = useState<Resp | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api<Resp>("/api/settings").then(setData).catch((e) => setError(e.message));
+  }, []);
+
+  if (error && !data) return <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>;
+  if (!data) return <div className="card h-64 animate-pulse" />;
+
+  return (
+    <div className="space-y-5">
+      <h1 className="text-lg font-bold">Cài đặt</h1>
+      <AISettings data={data} onSaved={setData} />
+      <NotificationSettings data={data} onSaved={setData} />
+      <StudySettings data={data} onSaved={setData} />
+      <section className="card space-y-2 text-sm text-slate-600">
+        <p>
+          Lưu dữ liệu:{" "}
+          <b>{data.env.usingSupabase ? "Supabase (đồng bộ mọi thiết bị)" : "file cục bộ .data/db.json (chế độ thử trên máy)"}</b>
+        </p>
+        {!data.env.authDisabled && (
+          <button
+            className="font-medium text-red-600"
+            onClick={async () => {
+              await api("/api/login", { method: "DELETE" });
+              // Full reload so no cached page data survives the logout.
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+              location.href = "/login";
+            }}
+          >
+            Đăng xuất
+          </button>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function AISettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) => void }) {
+  const s = data.settings;
+  const [provider, setProvider] = useState<Provider>(s.provider);
+  const [keys, setKeys] = useState<Record<Provider, string>>({ anthropic: "", openai: "", gemini: "" });
+  const [models, setModels] = useState<Record<Provider, string>>(s.models);
+  const [available, setAvailable] = useState<Partial<Record<Provider, string[]>>>({});
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const meta = PROVIDERS.find((p) => p.id === provider)!;
+  const status = s.keyStatus[provider];
+
+  async function save(extra?: { clearKey?: boolean }) {
+    setBusy("save");
+    setMsg(null);
+    try {
+      const r = await api<Resp>("/api/settings", {
+        body: {
+          provider,
+          models,
+          keys: extra?.clearKey ? { [provider]: null } : keys[provider] ? { [provider]: keys[provider] } : {},
+        },
+      });
+      onSaved(r);
+      setKeys((k) => ({ ...k, [provider]: "" }));
+      setMsg({ ok: true, text: extra?.clearKey ? "Đã xoá key." : "Đã lưu." });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function loadModels() {
+    setBusy("models");
+    setMsg(null);
+    try {
+      const r = await api<{ models: string[] }>("/api/models", { body: { provider, apiKey: keys[provider] || undefined } });
+      setAvailable((a) => ({ ...a, [provider]: r.models }));
+      if (!models[provider] && r.models[0]) setModels((m) => ({ ...m, [provider]: r.models[0] }));
+      setMsg({ ok: true, text: `Key hợp lệ. Tìm thấy ${r.models.length} model.` });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const options = [...new Set([...(available[provider] ?? []), ...meta.suggestions])];
+
+  return (
+    <section className="card space-y-4">
+      <div>
+        <h2 className="font-semibold">AI phân tích từ</h2>
+        <p className="text-sm text-slate-500">Chọn nhà cung cấp rồi dán API key. Đổi qua lại lúc nào cũng được.</p>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {PROVIDERS.map((p) => (
+          <button
+            key={p.id}
+            onClick={() => {
+              setProvider(p.id);
+              setMsg(null);
+            }}
+            className={`rounded-xl px-3 py-2.5 text-sm font-semibold ring-1 ${
+              provider === p.id ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-700 ring-slate-200"
+            }`}
+          >
+            {p.name}
+            {s.keyStatus[p.id].set && <span className="ml-1 opacity-80">✓</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-1.5">
+        <label className="text-sm font-medium" htmlFor="apikey">
+          API key {meta.name}
+        </label>
+        <input
+          id="apikey"
+          type="password"
+          className="input font-mono text-sm"
+          placeholder={status.set ? `Đã lưu (${status.hint}). Dán key mới để thay.` : meta.keyHint}
+          value={keys[provider]}
+          onChange={(e) => setKeys((k) => ({ ...k, [provider]: e.target.value }))}
+          autoComplete="off"
+        />
+        <div className="flex justify-between text-xs">
+          <a href={meta.keyUrl} target="_blank" rel="noreferrer" className="font-medium text-indigo-600">
+            Lấy API key ở đâu? ↗
+          </a>
+          {status.set && !status.fromEnv && (
+            <button className="text-red-600" onClick={() => save({ clearKey: true })}>
+              Xoá key đã lưu
+            </button>
+          )}
+          {status.fromEnv && <span className="text-slate-500">Đang dùng key từ biến môi trường</span>}
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <label className="text-sm font-medium" htmlFor="model">
+          Model
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="model"
+            list={`models-${provider}`}
+            className="input font-mono text-sm"
+            placeholder="Bấm “Kiểm tra key” để xem danh sách"
+            value={models[provider]}
+            onChange={(e) => setModels((m) => ({ ...m, [provider]: e.target.value }))}
+          />
+          <datalist id={`models-${provider}`}>
+            {options.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+          <button
+            className="btn-ghost shrink-0 text-sm"
+            onClick={loadModels}
+            disabled={busy !== "" || (!keys[provider] && !status.set)}
+          >
+            {busy === "models" ? "…" : "Kiểm tra key"}
+          </button>
+        </div>
+        {provider === "anthropic" && (
+          <p className="text-xs text-slate-500">
+            claude-opus-5-5 cho chất lượng tốt nhất. claude-haiku-5-5 nhanh và rẻ hơn nhiều, cũng đủ tốt để giải thích từ vựng.
+          </p>
+        )}
+      </div>
+
+      {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
+      <button className="btn-primary w-full" onClick={() => save()} disabled={busy !== ""}>
+        {busy === "save" ? "Đang lưu…" : "Lưu cài đặt AI"}
+      </button>
+    </section>
+  );
+}
+
+const noopSubscribe = () => () => {};
+
+function detectPushSupport(): "ok" | "ios-install" | "no" {
+  if ("serviceWorker" in navigator && "PushManager" in window) return "ok";
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const standalone = window.matchMedia("(display-mode: standalone)").matches;
+  return ios && !standalone ? "ios-install" : "no";
+}
+
+function urlBase64ToUint8Array(base64: string) {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) => void }) {
+  const support = useSyncExternalStore(noopSubscribe, detectPushSupport, () => "checking" as const);
+  const [sub, setSub] = useState<PushSubscription | null>(null);
+  const [hours, setHours] = useState<number[]>(data.settings.notifyHours);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (support !== "ok") return;
+    navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then(setSub);
+  }, [support]);
+
+  async function enable() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error("Bạn chưa cho phép thông báo. Hãy bật lại trong cài đặt trình duyệt.");
+      const reg = await navigator.serviceWorker.ready;
+      const s =
+        (await reg.pushManager.getSubscription()) ??
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(data.env.vapidPublicKey),
+        }));
+      await api("/api/push", { body: { subscription: s.toJSON() } });
+      setSub(s);
+      setMsg({ ok: true, text: "Đã bật thông báo cho thiết bị này." });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disable() {
+    if (!sub) return;
+    setBusy(true);
+    try {
+      await api("/api/push", { method: "DELETE", body: { endpoint: sub.endpoint } });
+      await sub.unsubscribe();
+      setSub(null);
+      setMsg({ ok: true, text: "Đã tắt thông báo trên thiết bị này." });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function test() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ sent: number }>("/api/push", { method: "PUT" });
+      setMsg({ ok: r.sent > 0, text: r.sent > 0 ? `Đã gửi tới ${r.sent} thiết bị.` : "Chưa có thiết bị nào đăng ký." });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveHours(next: number[]) {
+    setHours(next);
+    try {
+      onSaved(await api<Resp>("/api/settings", { body: { notifyHours: next } }));
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    }
+  }
+
+  return (
+    <section className="card space-y-4">
+      <div>
+        <h2 className="font-semibold">Thông báo nhắc ôn</h2>
+        <p className="text-sm text-slate-500">Mỗi thiết bị (điện thoại, máy tính) cần bật riêng.</p>
+      </div>
+
+      {!data.env.pushConfigured && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Server chưa có VAPID key nên chưa gửi được thông báo. Xem hướng dẫn trong README.
+        </p>
+      )}
+      {support === "ios-install" && (
+        <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">
+          Trên iPhone: bấm nút <b>Chia sẻ</b> rồi chọn <b>Thêm vào MH chính</b>. Sau đó mở app từ màn hình chính và vào lại trang này để bật thông báo (cần iOS 16.4 trở lên).
+        </p>
+      )}
+      {support === "no" && <p className="text-sm text-slate-500">Trình duyệt này không hỗ trợ thông báo đẩy.</p>}
+
+      {support === "ok" && data.env.pushConfigured && (
+        <div className="flex flex-wrap gap-2">
+          {sub ? (
+            <>
+              <span className="btn bg-emerald-50 text-emerald-700">🔔 Đang bật</span>
+              <button className="btn-ghost" onClick={test} disabled={busy}>
+                Gửi thử
+              </button>
+              <button className="btn-ghost text-red-600" onClick={disable} disabled={busy}>
+                Tắt
+              </button>
+            </>
+          ) : (
+            <button className="btn-primary" onClick={enable} disabled={busy}>
+              🔔 Bật thông báo trên thiết bị này
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Giờ nhắc ({data.settings.timezone})</p>
+        <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
+          {Array.from({ length: 18 }, (_, i) => i + 6).map((h) => {
+            const on = hours.includes(h);
+            return (
+              <button
+                key={h}
+                onClick={() => saveHours(on ? hours.filter((x) => x !== h) : [...hours, h].sort((a, b) => a - b))}
+                className={`rounded-lg py-1.5 text-sm font-medium ring-1 ${
+                  on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-600 ring-slate-200"
+                }`}
+              >
+                {h}h
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-xs text-slate-500">
+          Chỉ nhắc khi có thẻ cần ôn. Lưu ý: gói miễn phí của Vercel chỉ cho chạy hẹn giờ 1 lần mỗi ngày. Muốn nhắc nhiều giờ khác nhau thì dùng cron-job.org (xem README).
+        </p>
+      </div>
+
+      {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
+    </section>
+  );
+}
+
+function StudySettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) => void }) {
+  const [n, setN] = useState(data.settings.newPerDay);
+  const [saved, setSaved] = useState(false);
+  return (
+    <section className="card space-y-3">
+      <h2 className="font-semibold">Học tập</h2>
+      <label className="flex items-center justify-between gap-3">
+        <span className="text-sm">Số thẻ mới tối đa mỗi ngày</span>
+        <input
+          type="number"
+          min={0}
+          max={200}
+          className="input w-24 text-center"
+          value={n}
+          onChange={(e) => {
+            setN(Number(e.target.value));
+            setSaved(false);
+          }}
+          onBlur={async () => {
+            onSaved(await api<Resp>("/api/settings", { body: { newPerDay: n } }));
+            setSaved(true);
+          }}
+        />
+      </label>
+      <p className="text-xs text-slate-500">
+        Mỗi cụm từ tạo ra 3 thẻ: nhớ nghĩa (ngay), điền chỗ trống (sau 1 ngày), dịch sang Anh (sau 3 ngày).
+        {saved && <span className="text-emerald-700"> Đã lưu.</span>}
+      </p>
+    </section>
+  );
+}

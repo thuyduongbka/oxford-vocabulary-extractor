@@ -1,0 +1,314 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { AnalysisView } from "@/components/AnalysisView";
+import { SpeakButton } from "@/components/SpeakButton";
+import { api, speak, youtubeLabel } from "@/lib/client";
+import type { CardRow, Grade, Word } from "@/lib/types";
+
+interface Item {
+  card: CardRow;
+  word: Word;
+  intervals: Record<number, string>;
+}
+
+const RATINGS = [
+  { value: 1, label: "Quên", cls: "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100" },
+  { value: 2, label: "Khó", cls: "bg-orange-50 text-orange-700 ring-orange-200 hover:bg-orange-100" },
+  { value: 3, label: "Nhớ", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100" },
+  { value: 4, label: "Dễ", cls: "bg-sky-50 text-sky-700 ring-sky-200 hover:bg-sky-100" },
+];
+
+const KIND_LABEL = {
+  recognition: "Nhớ nghĩa",
+  cloze: "Điền vào chỗ trống",
+  production: "Dịch sang tiếng Anh",
+} as const;
+
+function norm(s: string) {
+  return s.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export default function ReviewPage() {
+  const [queue, setQueue] = useState<Item[] | null>(null);
+  const [doneCount, setDoneCount] = useState(0);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    api<{ items: Item[] }>("/api/review")
+      .then((r) => {
+        setError("");
+        setQueue(r.items);
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+
+  useEffect(load, [load]);
+
+  async function answer(item: Item, rating: number) {
+    // Optimistic: move on immediately, sync in the background.
+    setQueue((q) => (q ? q.slice(1) : q));
+    setDoneCount((n) => n + 1);
+    try {
+      const r = await api<{ card: CardRow; intervals: Record<number, string> }>("/api/review", {
+        body: { cardId: item.card.id, rating },
+      });
+      // Cards in short-term learning (due within 20 min) come back later in this session.
+      const dueIn = new Date(r.card.due).getTime() - Date.now();
+      if (dueIn < 20 * 60_000) {
+        setQueue((q) => (q ? [...q, { ...item, card: r.card, intervals: r.intervals }] : q));
+      }
+    } catch (e) {
+      setError(`Chưa lưu được kết quả: ${(e as Error).message}`);
+    }
+  }
+
+  if (error && !queue) {
+    return <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>;
+  }
+  if (!queue) {
+    return <div className="card h-64 animate-pulse" />;
+  }
+  if (queue.length === 0) {
+    return (
+      <div className="card space-y-3 text-center">
+        <p className="text-5xl">🎉</p>
+        <p className="text-lg font-semibold">{doneCount > 0 ? `Xong! Bạn đã ôn ${doneCount} thẻ.` : "Hiện chưa có thẻ nào cần ôn."}</p>
+        <p className="text-slate-500">Thẻ tiếp theo sẽ đến hạn theo lịch. App sẽ gửi thông báo khi tới giờ ôn.</p>
+        <div className="flex justify-center gap-2">
+          <Link href="/add" className="btn-primary">
+            Thêm từ mới
+          </Link>
+          <button className="btn-ghost" onClick={load}>
+            Tải lại
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const item = queue[0];
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between text-sm text-slate-500">
+        <span>
+          Còn <b className="text-slate-900">{queue.length}</b> thẻ · đã ôn {doneCount}
+        </span>
+        <span className="rounded-full bg-slate-200/70 px-2.5 py-0.5 text-xs font-medium text-slate-600">{KIND_LABEL[item.card.kind]}</span>
+      </div>
+      {error && <p className="rounded-xl bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
+      <ReviewCard key={`${item.card.id}-${doneCount}`} item={item} onAnswer={(r) => answer(item, r)} />
+    </div>
+  );
+}
+
+function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number) => void }) {
+  const { card, word } = item;
+  const a = word.analysis;
+  const [revealed, setRevealed] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [grade, setGrade] = useState<Grade | null>(null);
+  const [grading, setGrading] = useState(false);
+  const [gradeError, setGradeError] = useState("");
+
+  const typing = card.kind !== "recognition";
+
+  useEffect(() => {
+    if (card.kind === "recognition") speak(a.headword);
+  }, [card.kind, a.headword]);
+
+  // Keyboard shortcuts on desktop: Space/Enter to reveal, 1-4 to rate.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.target as HTMLElement)?.tagName === "TEXTAREA" || (e.target as HTMLElement)?.tagName === "INPUT") return;
+      if (!revealed && (e.key === " " || e.key === "Enter")) {
+        e.preventDefault();
+        setRevealed(true);
+      } else if (revealed && ["1", "2", "3", "4"].includes(e.key)) {
+        onAnswer(Number(e.key));
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [revealed, onAnswer]);
+
+  const expected = card.kind === "cloze" ? a.cloze.answer : a.production.answer_en;
+  const exactMatch = typing && typed.trim() !== "" && norm(typed) === norm(expected);
+
+  function reveal() {
+    setRevealed(true);
+    if (card.kind === "cloze") speak(a.cloze.sentence.replace(/_{2,}/, a.cloze.answer));
+    if (card.kind === "production") speak(a.production.answer_en);
+  }
+
+  async function askAI() {
+    setGrading(true);
+    setGradeError("");
+    try {
+      const task =
+        card.kind === "cloze"
+          ? `Fill in the blank: ${a.cloze.sentence}`
+          : `Translate into English using the target phrase: ${a.production.prompt_vi}`;
+      const r = await api<{ grade: Grade }>("/api/grade", {
+        body: { phrase: a.headword, task, expected, answer: typed },
+      });
+      setGrade(r.grade);
+    } catch (e) {
+      setGradeError((e as Error).message);
+    } finally {
+      setGrading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <article className="card space-y-4">
+        {/* ---------- Front ---------- */}
+        {card.kind === "recognition" && (
+          <div className="space-y-3 py-4 text-center">
+            <div className="flex items-center justify-center gap-1">
+              <h2 className="text-3xl font-bold">{a.headword}</h2>
+              <SpeakButton text={a.headword} />
+            </div>
+            {a.ipa && <p className="font-mono text-slate-500">{a.ipa}</p>}
+            {word.context && <p className="mx-auto max-w-md italic text-slate-600">“{word.context}”</p>}
+            {!revealed && <p className="pt-2 text-sm text-slate-400">Cụm này nghĩa là gì? Nghĩ trong đầu rồi bấm Xem đáp án.</p>}
+          </div>
+        )}
+
+        {card.kind === "cloze" && (
+          <div className="space-y-3 py-2">
+            <p className="text-xl leading-relaxed">
+              {a.cloze.sentence.split(/_{2,}/).map((part, i, arr) => (
+                <span key={i}>
+                  {part}
+                  {i < arr.length - 1 &&
+                    (revealed ? (
+                      <span className="rounded bg-emerald-100 px-1 font-semibold text-emerald-800">{a.cloze.answer}</span>
+                    ) : (
+                      <span className="inline-block w-24 border-b-2 border-indigo-400 align-baseline">&nbsp;</span>
+                    ))}
+                </span>
+              ))}
+            </p>
+            <p className="text-slate-500">🇻🇳 {a.cloze.hint_vi}</p>
+          </div>
+        )}
+
+        {card.kind === "production" && (
+          <div className="space-y-2 py-2">
+            <p className="text-sm text-slate-500">Dịch sang tiếng Anh, dùng cụm đã học:</p>
+            <p className="text-xl font-medium leading-relaxed">{a.production.prompt_vi}</p>
+            <p className="text-sm text-slate-400">Gợi ý: {a.headword.split(" ").map((w, i) => (i === 0 ? w : w[0] + "…")).join(" ")}</p>
+          </div>
+        )}
+
+        {typing && (
+          <textarea
+            className="input resize-none"
+            rows={card.kind === "production" ? 3 : 1}
+            placeholder={card.kind === "cloze" ? "Gõ phần còn thiếu…" : "Gõ câu tiếng Anh của bạn…"}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !revealed) {
+                e.preventDefault();
+                reveal();
+              }
+            }}
+            autoCapitalize="none"
+            autoFocus
+            disabled={revealed}
+          />
+        )}
+
+        {/* ---------- Back ---------- */}
+        {revealed && (
+          <div className="space-y-4 border-t border-slate-100 pt-4">
+            {typing && (
+              <div className="space-y-2">
+                {typed.trim() && (
+                  <p className={exactMatch ? "font-semibold text-emerald-700" : "text-slate-600"}>
+                    {exactMatch ? "✓ Chính xác!" : <>Bạn viết: <span className="font-medium text-slate-900">{typed}</span></>}
+                  </p>
+                )}
+                <div className="flex items-start gap-1 rounded-xl bg-emerald-50 px-3 py-2">
+                  <p className="flex-1 font-medium text-emerald-900">
+                    {card.kind === "cloze" ? a.cloze.sentence.replace(/_{2,}/, a.cloze.answer) : a.production.answer_en}
+                  </p>
+                  <SpeakButton text={card.kind === "cloze" ? a.cloze.sentence.replace(/_{2,}/, a.cloze.answer) : a.production.answer_en} />
+                </div>
+                {typed.trim() && !exactMatch && !grade && (
+                  <button className="btn-ghost w-full text-sm" onClick={askAI} disabled={grading}>
+                    {grading ? "AI đang chấm…" : "🤖 Nhờ AI chấm câu của tôi"}
+                  </button>
+                )}
+                {gradeError && <p className="text-sm text-red-600">{gradeError}</p>}
+                {grade && (
+                  <div
+                    className={`space-y-1 rounded-xl px-3 py-2 ${
+                      grade.verdict === "correct"
+                        ? "bg-emerald-50 text-emerald-900"
+                        : grade.verdict === "almost"
+                          ? "bg-amber-50 text-amber-900"
+                          : "bg-red-50 text-red-900"
+                    }`}
+                  >
+                    <p className="font-semibold">
+                      {grade.verdict === "correct" ? "✓ Đúng rồi" : grade.verdict === "almost" ? "≈ Gần đúng" : "✗ Chưa đúng"}
+                    </p>
+                    <p>{grade.feedback_vi}</p>
+                    {grade.verdict !== "correct" && <p className="text-sm">Sửa lại: <i>{grade.corrected}</i></p>}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div>
+              {card.kind !== "recognition" && (
+                <div className="mb-3 flex items-center gap-1">
+                  <h2 className="text-xl font-bold">{a.headword}</h2>
+                  <SpeakButton text={a.headword} />
+                </div>
+              )}
+              <AnalysisView
+                a={a}
+                compact
+                context={card.kind === "recognition" ? null : word.context}
+                sourceUrl={card.kind === "recognition" ? null : word.source_url}
+              />
+              {card.kind === "recognition" && word.source_url && youtubeLabel(word.source_url) && (
+                <a href={word.source_url} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-medium text-indigo-600">
+                  ▶ {youtubeLabel(word.source_url)}
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </article>
+
+      {/* ---------- Actions ---------- */}
+      <div className="sticky bottom-20 z-10 sm:bottom-4">
+        {!revealed ? (
+          <button className="btn-primary w-full py-3.5 text-lg shadow-lg" onClick={reveal}>
+            Xem đáp án
+          </button>
+        ) : (
+          <div className="grid grid-cols-4 gap-2 rounded-2xl bg-white/90 p-1 shadow-lg backdrop-blur">
+            {RATINGS.map((r) => (
+              <button
+                key={r.value}
+                onClick={() => onAnswer(r.value)}
+                className={`flex flex-col items-center rounded-xl py-2.5 font-semibold ring-1 ${r.cls}`}
+              >
+                {r.label}
+                <span className="text-xs font-normal opacity-80">{item.intervals[r.value]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
