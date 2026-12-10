@@ -41,6 +41,12 @@ create table if not exists push_subscriptions (
   created_at timestamptz not null default now()
 );
 
+-- Newer Supabase projects don't auto-grant tables created in the SQL editor,
+-- so give the server's service_role key explicit access.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
 -- Only the server (service-role key) may touch these tables; the public anon key gets nothing.
 alter table words enable row level security;
 alter table cards enable row level security;
