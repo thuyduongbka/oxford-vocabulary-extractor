@@ -43,3 +43,6 @@ next-env.d.ts
 !.env.example
 # local dev database
 .data/
+
+# repo root .gitignore (Python template) ignores lib/, but this is app source
+!src/lib/

@@ -1,0 +1,121 @@
+import * as z from "zod/v4";
+
+// ---------- AI analysis of a word / phrase ----------
+
+export const AnalysisSchema = z.object({
+  headword: z
+    .string()
+    .describe("Canonical dictionary form, e.g. \"follow in sb's footsteps\""),
+  type: z
+    .string()
+    .describe("idiom | phrasal verb | collocation | word | expression | slang | ..."),
+  ipa: z.string().describe("IPA pronunciation of the headword (US)"),
+  cefr: z.string().describe("Estimated CEFR level: A1, A2, B1, B2, C1 or C2"),
+  meaning_vi: z.string().describe("Short, natural Vietnamese meaning"),
+  meaning_en: z.string().describe("Short English definition (learner dictionary style)"),
+  context_meaning_vi: z
+    .string()
+    .describe("Vietnamese meaning in the user's context sentence; empty string if no context given"),
+  patterns: z.array(z.string()).describe("Grammar patterns, e.g. \"follow in the footsteps of sb\""),
+  usage_notes_vi: z.string().describe("How and when to use it, in Vietnamese"),
+  register: z.string().describe("Register in Vietnamese: trang trọng / trung tính / thân mật / tiếng lóng"),
+  examples: z
+    .array(z.object({ en: z.string(), vi: z.string() }))
+    .describe("3-4 natural example sentences with Vietnamese translations"),
+  collocations: z.array(z.string()),
+  synonyms: z.array(z.string()),
+  antonyms: z.array(z.string()),
+  common_mistakes: z.array(z.string()).describe("Typical learner mistakes, explained in Vietnamese"),
+  related_forms: z.array(z.string()).describe("Word family / related forms"),
+  memory_tip_vi: z.string().describe("A short memory tip in Vietnamese"),
+  cloze: z
+    .object({
+      sentence: z.string().describe("New example sentence with the target phrase replaced by ____"),
+      answer: z.string().describe("Exact text that fills the ____"),
+      hint_vi: z.string().describe("Vietnamese translation of the full sentence"),
+    })
+    .describe("Fill-in-the-blank exercise"),
+  production: z
+    .object({
+      prompt_vi: z.string().describe("A Vietnamese sentence the learner should translate using the phrase"),
+      answer_en: z.string().describe("A model English translation using the phrase"),
+    })
+    .describe("Vietnamese -> English production exercise"),
+});
+export type Analysis = z.infer<typeof AnalysisSchema>;
+
+export const GradeSchema = z.object({
+  verdict: z.enum(["correct", "almost", "incorrect"]),
+  feedback_vi: z.string().describe("Short feedback in Vietnamese: what is right / wrong"),
+  corrected: z.string().describe("Corrected version of the learner's answer (or the answer itself if correct)"),
+});
+export type Grade = z.infer<typeof GradeSchema>;
+
+// ---------- Stored data ----------
+
+export type CardKind = "recognition" | "cloze" | "production";
+
+export interface Word {
+  id: string;
+  phrase: string;
+  analysis: Analysis;
+  context: string | null;
+  source_url: string | null;
+  created_at: string;
+}
+
+/** ts-fsrs Card serialized to JSON (dates as ISO strings). */
+export interface FsrsState {
+  due: string;
+  stability: number;
+  difficulty: number;
+  elapsed_days: number;
+  scheduled_days: number;
+  learning_steps: number;
+  reps: number;
+  lapses: number;
+  state: number;
+  last_review?: string | null;
+}
+
+export interface CardRow {
+  id: string;
+  word_id: string;
+  kind: CardKind;
+  fsrs: FsrsState;
+  due: string;
+  state: number; // 0 New, 1 Learning, 2 Review, 3 Relearning
+  created_at: string;
+}
+
+export interface ReviewLogRow {
+  card_id: string;
+  rating: number;
+  prev_state: number;
+  reviewed_at: string;
+}
+
+export type Provider = "anthropic" | "openai" | "gemini";
+
+export interface Settings {
+  provider: Provider;
+  keys: Partial<Record<Provider, string>>;
+  models: Record<Provider, string>;
+  newPerDay: number;
+  notifyHours: number[];
+  timezone: string;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  provider: "anthropic",
+  keys: {},
+  models: { anthropic: "claude-opus-5-5", openai: "", gemini: "" },
+  newPerDay: 15,
+  notifyHours: [8, 20],
+  timezone: "Asia/Ho_Chi_Minh",
+};
+
+/** Settings as sent to the browser: keys are never returned, only whether one is set. */
+export interface PublicSettings extends Omit<Settings, "keys"> {
+  keyStatus: Record<Provider, { set: boolean; hint: string; fromEnv: boolean }>;
+}
