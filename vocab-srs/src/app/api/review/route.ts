@@ -3,7 +3,7 @@ import { Rating, type Grade } from "ts-fsrs";
 import { jsonError, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { dueSummary, todayStats } from "@/lib/queue";
-import { applyReview, previewIntervals } from "@/lib/srs";
+import { applyReview, humanInterval, previewIntervals } from "@/lib/srs";
 
 /** GET: the current study queue (due reviews first, then today's allowance of new cards). */
 export async function GET(req: NextRequest) {
@@ -52,7 +52,11 @@ export async function POST(req: NextRequest) {
       prev_state: card.state,
       reviewed_at: now.toISOString(),
     });
-    return NextResponse.json({ card: updated, intervals: previewIntervals(updated, now) });
+    return NextResponse.json({
+      card: updated,
+      intervals: previewIntervals(updated, now),
+      next: humanInterval(new Date(updated.due).getTime() - now.getTime()),
+    });
   } catch (e) {
     return jsonError(e);
   }

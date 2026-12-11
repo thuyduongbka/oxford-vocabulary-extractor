@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AnalysisView } from "@/components/AnalysisView";
 import { SpeakButton } from "@/components/SpeakButton";
@@ -34,15 +35,18 @@ export default function ReviewPage() {
   const [queue, setQueue] = useState<Item[] | null>(null);
   const [doneCount, setDoneCount] = useState(0);
   const [error, setError] = useState("");
+  // opened from a notification: start with that card
+  const firstCard = useSearchParams().get("card");
 
   const load = useCallback(() => {
     api<{ items: Item[] }>("/api/review")
       .then((r) => {
         setError("");
-        setQueue(r.items);
+        const i = r.items.findIndex((it) => it.card.id === firstCard);
+        setQueue(i > 0 ? [r.items[i], ...r.items.slice(0, i), ...r.items.slice(i + 1)] : r.items);
       })
       .catch((e) => setError(e.message));
-  }, []);
+  }, [firstCard]);
 
   useEffect(load, [load]);
 

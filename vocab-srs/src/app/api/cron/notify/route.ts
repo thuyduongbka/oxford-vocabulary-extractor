@@ -6,7 +6,7 @@ import { pushConfigured, sendToSubs } from "@/lib/push";
 import { dueSummary } from "@/lib/queue";
 import { localTimeIn, parseTime, TIME_STEP_MIN } from "@/lib/time";
 import type { Settings } from "@/lib/types";
-import { currentWordSlot, pickWord, rememberWord, wordPayload } from "@/lib/wordpush";
+import { currentWordSlot, nextWordNotification, rememberWord } from "@/lib/wordpush";
 
 export const maxDuration = 60;
 
@@ -73,11 +73,11 @@ export async function GET(req: NextRequest) {
         const wordTime = currentWordSlot(settings, now.minutes);
         const wordSlot = `${now.date}T${wordTime}`;
         if (wordTime && settings.lastWordSlot !== wordSlot) {
-          const word = await pickWord(userId, settings.recentWordIds);
-          if (word) {
-            const r = await sendToSubs(subs, wordPayload(word));
+          const next = await nextWordNotification(userId, settings);
+          if (next) {
+            const r = await sendToSubs(subs, next.payload);
             if (r.sent > 0) {
-              changed = { ...changed, lastWordSlot: wordSlot, recentWordIds: rememberWord(settings, word.id) };
+              changed = { ...changed, lastWordSlot: wordSlot, recentWordIds: rememberWord(settings, next.wordId) };
             }
             out.push(`word sent ${r.sent}`);
           }

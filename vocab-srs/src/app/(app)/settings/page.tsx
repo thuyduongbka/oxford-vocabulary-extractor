@@ -3,8 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client";
-import { WORD_INTERVALS } from "@/lib/options";
-import type { Provider, PublicSettings } from "@/lib/types";
+import { WORD_INTERVALS, WORD_STYLES } from "@/lib/options";
+import type { Provider, PublicSettings, WordStyle } from "@/lib/types";
 
 interface Env {
   pushConfigured: boolean;
@@ -456,7 +456,7 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function save(patch: Partial<Pick<PublicSettings, "wordEveryHours" | "wordFrom" | "wordTo">>) {
+  async function save(patch: Partial<Pick<PublicSettings, "wordEveryHours" | "wordFrom" | "wordTo" | "wordStyles">>) {
     setMsg(null);
     try {
       onSaved(await api<Resp>("/api/settings", { body: patch }));
@@ -472,7 +472,7 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
       const r = await api<{ sent: number; errors: string[] }>("/api/push", { method: "PUT", body: { kind: "word" } });
       setMsg(
         r.sent > 0
-          ? { ok: true, text: "Đã gửi 1 từ. Thông báo này không rung, kéo thanh thông báo xuống để xem." }
+          ? { ok: true, text: "Đã gửi 1 thẻ. Thông báo này không rung, kéo thanh thông báo xuống để xem." }
           : { ok: false, text: r.errors[0] ? `Gửi thất bại (${r.errors[0]})` : "Hãy bật thông báo ở mục trên trước." },
       );
     } catch (e) {
@@ -488,8 +488,8 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
       <div>
         <h2 className="font-semibold">Từ vựng định kỳ</h2>
         <p className="text-sm text-slate-500">
-          Cứ vài giờ hiện 1 từ trong sổ (nghĩa + ví dụ) trên thanh thông báo, không rung, không kêu. Từ mới thay chỗ từ cũ,
-          lướt qua là nhớ. Chạm vào để mở từ đó.
+          Cứ vài giờ hiện 1 thẻ trên thanh thông báo, không rung, không kêu; thẻ mới thay chỗ thẻ cũ. Ưu tiên thẻ đang đến
+          hạn ôn: bấm “Xem đáp án” rồi “Nhớ ✓ / Quên ✗” là được tính như ôn trong app.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -527,8 +527,29 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
           </>
         )}
       </div>
+      {s.wordEveryHours > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {WORD_STYLES.map((st) => {
+            const on = s.wordStyles.includes(st.id);
+            const next: WordStyle[] = on ? s.wordStyles.filter((x) => x !== st.id) : [...s.wordStyles, st.id];
+            return (
+              <button
+                key={st.id}
+                disabled={on && s.wordStyles.length === 1}
+                onClick={() => save({ wordStyles: next })}
+                className={`rounded-full px-3 py-1.5 text-sm font-medium ring-1 ${
+                  on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-600 ring-slate-200"
+                }`}
+              >
+                {on ? "✓ " : ""}
+                {st.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <button className="btn-ghost text-sm" onClick={test} disabled={busy}>
-        Gửi thử 1 từ
+        Gửi thử 1 thẻ
       </button>
       {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
     </section>

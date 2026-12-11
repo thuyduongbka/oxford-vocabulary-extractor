@@ -28,6 +28,12 @@ export interface PushPayload {
   /** notifications with the same tag replace each other */
   tag?: string;
   silent?: boolean;
+  /** buttons on the notification; the service worker handles "reveal", "good", "again", "open" */
+  actions?: { action: string; title: string }[];
+  /** shown in place of the question when "reveal" is pressed */
+  reveal?: { title: string; body: string };
+  /** card rated by the "good"/"again" buttons after revealing */
+  cardId?: string;
 }
 
 /** Sends to the given devices. Subscriptions that the browser has revoked are removed. */
