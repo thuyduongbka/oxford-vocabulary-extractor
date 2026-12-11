@@ -1,22 +1,46 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, requireUser } from "@/lib/auth";
 import { db, usingSupabase } from "@/lib/db";
-import { envKey } from "@/lib/llm";
+import { envKey, keyHint } from "@/lib/llm";
 import { pushConfigured } from "@/lib/push";
 import { formatTime, parseTime } from "@/lib/time";
 import { WORD_INTERVALS, WORD_STYLES } from "@/lib/options";
-import type { Provider, PublicSettings, Settings, WordStyle } from "@/lib/types";
+import { MAX_AI_KEYS, type AiKey, type Provider, type PublicSettings, type Settings, type WordStyle } from "@/lib/types";
 
 const PROVIDERS: Provider[] = ["anthropic", "openai", "gemini"];
 
 function toPublic(s: Settings): PublicSettings {
-  const { keys, ...rest } = s;
-  const keyStatus = {} as PublicSettings["keyStatus"];
-  for (const p of PROVIDERS) {
-    const k = keys[p] || envKey(p) || "";
-    keyStatus[p] = { set: Boolean(k), hint: k ? `…${k.slice(-4)}` : "", fromEnv: !keys[p] && Boolean(envKey(p)) };
+  const { aiKeys, ...rest } = s;
+  return {
+    ...rest,
+    aiKeys: aiKeys.map((k) => ({ id: k.id, provider: k.provider, model: k.model, hint: keyHint(k.key) })),
+    envProviders: PROVIDERS.filter((p) => envKey(p)),
+  };
+}
+
+/**
+ * The browser sends the whole list in priority order. A saved key is referred to by id
+ * (its secret never leaves the server); a new or replaced key carries `key`.
+ */
+function applyAiKeys(current: AiKey[], next: AiKeyPatch[]): AiKey[] | string {
+  if (next.length > MAX_AI_KEYS) return `Tối đa ${MAX_AI_KEYS} key.`;
+  const byId = new Map(current.map((k) => [k.id, k]));
+  const out: AiKey[] = [];
+  for (const n of next) {
+    if (!PROVIDERS.includes(n.provider)) return "Nhà cung cấp AI không hợp lệ.";
+    const old = n.id ? byId.get(n.id) : undefined;
+    const key = n.key?.trim() || (old && old.provider === n.provider ? old.key : "");
+    if (!key) return "Thiếu API key.";
+    out.push({ id: old?.id ?? crypto.randomUUID(), provider: n.provider, key, model: (n.model ?? "").trim().slice(0, 100) });
   }
-  return { ...rest, keyStatus };
+  return out;
+}
+
+interface AiKeyPatch {
+  id?: string;
+  provider: Provider;
+  model?: string;
+  key?: string;
 }
 
 function env() {
@@ -39,10 +63,7 @@ export async function GET(req: NextRequest) {
 }
 
 interface SettingsPatch {
-  provider?: Provider;
-  models?: Partial<Record<Provider, string>>;
-  /** string = set new key, null = remove saved key, missing = keep */
-  keys?: Partial<Record<Provider, string | null>>;
+  aiKeys?: AiKeyPatch[];
   newPerDay?: number;
   notifyTimes?: string[];
   timezone?: string;
@@ -58,13 +79,10 @@ export async function POST(req: NextRequest) {
   try {
     const patch = (await req.json()) as SettingsPatch;
     const s = await db().getSettings(userId);
-    if (patch.provider && PROVIDERS.includes(patch.provider)) s.provider = patch.provider;
-    for (const p of PROVIDERS) {
-      const m = patch.models?.[p];
-      if (typeof m === "string") s.models[p] = m.trim();
-      const k = patch.keys?.[p];
-      if (k === null) delete s.keys[p];
-      else if (typeof k === "string" && k.trim()) s.keys[p] = k.trim();
+    if (Array.isArray(patch.aiKeys)) {
+      const keys = applyAiKeys(s.aiKeys, patch.aiKeys);
+      if (typeof keys === "string") return NextResponse.json({ error: keys }, { status: 400 });
+      s.aiKeys = keys;
     }
     if (typeof patch.newPerDay === "number" && patch.newPerDay >= 0 && patch.newPerDay <= 200) {
       s.newPerDay = Math.round(patch.newPerDay);

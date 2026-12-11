@@ -6,6 +6,7 @@ import {
   AnalysisSchema,
   AnalyzeOutputSchema,
   GradeSchema,
+  type AiKey,
   type Analysis,
   type Grade,
   type Provider,
@@ -25,10 +26,24 @@ export function envKey(p: Provider): string | undefined {
   return process.env[ENV_KEYS[p]] || undefined;
 }
 
-export function resolveKey(settings: Settings, p: Provider): string {
-  const key = settings.keys[p] || envKey(p);
-  if (!key) throw new Error(`Chưa có API key cho ${label(p)}. Vào Cài đặt để dán key.`);
-  return key;
+/** Models used for keys from environment variables (local development). */
+const ENV_MODELS: Record<Provider, string> = {
+  anthropic: "claude-opus-5-5",
+  openai: "gpt-5-mini",
+  gemini: "gemini-flash-latest",
+};
+
+/** The keys to try, highest priority first. Locally, environment keys stand in when none is saved. */
+export function aiChain(settings: Settings): AiKey[] {
+  if (settings.aiKeys.length > 0) return settings.aiKeys;
+  return (Object.keys(ENV_KEYS) as Provider[]).flatMap((p) => {
+    const key = envKey(p);
+    return key ? [{ id: `env-${p}`, provider: p, key, model: ENV_MODELS[p] }] : [];
+  });
+}
+
+export function keyHint(key: string) {
+  return key ? `…${key.slice(-4)}` : "";
 }
 
 export function label(p: Provider) {
@@ -95,8 +110,10 @@ async function callClaude<T extends z.ZodType>(
   system: string,
   user: string,
   schema: T,
+  retry: boolean,
 ): Promise<z.infer<T>> {
-  const client = new Anthropic({ apiKey: key });
+  // with another key to fall back to, failing fast beats waiting through retries
+  const client = new Anthropic({ apiKey: key, maxRetries: retry ? 2 : 0 });
   const useFallbacks = claudeSupportsFallbacks(model);
   try {
     const res = await client.beta.messages.parse({
@@ -166,10 +183,10 @@ async function httpError(res: Response, who: string): Promise<Error> {
   return new Error(`Lỗi ${who} (${res.status}): ${detail}`);
 }
 
-/** fetch that retries once on temporary overload (500/502/503/504). */
-async function fetchRetry(url: string, init: RequestInit): Promise<Response> {
+/** fetch that retries once on temporary overload (500/502/503/504), unless another key can take over. */
+async function fetchRetry(url: string, init: RequestInit, retry: boolean): Promise<Response> {
   const res = await fetch(url, init);
-  if (![500, 502, 503, 504].includes(res.status)) return res;
+  if (!retry || ![500, 502, 503, 504].includes(res.status)) return res;
   await new Promise((r) => setTimeout(r, 2000));
   return fetch(url, init);
 }
@@ -180,6 +197,7 @@ async function callOpenAI<T extends z.ZodType>(
   system: string,
   user: string,
   schema: T,
+  retry: boolean,
 ): Promise<z.infer<T>> {
   const res = await fetchRetry("https://api.openai.com/v1/chat/completions", {
     method: "POST",
@@ -192,7 +210,7 @@ async function callOpenAI<T extends z.ZodType>(
       ],
       response_format: { type: "json_object" },
     }),
-  });
+  }, retry);
   if (!res.ok) throw await httpError(res, "OpenAI");
   const j = await res.json();
   const text: string = j?.choices?.[0]?.message?.content ?? "";
@@ -205,6 +223,7 @@ async function callGemini<T extends z.ZodType>(
   system: string,
   user: string,
   schema: T,
+  retry: boolean,
 ): Promise<z.infer<T>> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const res = await fetchRetry(url, {
@@ -215,7 +234,7 @@ async function callGemini<T extends z.ZodType>(
       contents: [{ role: "user", parts: [{ text: user }] }],
       generationConfig: { responseMimeType: "application/json" },
     }),
-  });
+  }, retry);
   if (!res.ok) throw await httpError(res, "Gemini");
   const j = await res.json();
   const text: string = (j?.candidates?.[0]?.content?.parts ?? [])
@@ -225,14 +244,34 @@ async function callGemini<T extends z.ZodType>(
   return parseJson(text, schema, "Gemini");
 }
 
+function callOne<T extends z.ZodType>(k: AiKey, system: string, user: string, schema: T, retry: boolean) {
+  const model = k.model.trim();
+  if (!model) throw new Error(`Chưa chọn model cho key ${label(k.provider)} ${keyHint(k.key)}.`);
+  if (k.provider === "anthropic") return callClaude(k.key, model, system, user, schema, retry);
+  if (k.provider === "openai") return callOpenAI(k.key, model, system, user, schema, retry);
+  return callGemini(k.key, model, system, user, schema, retry);
+}
+
+/**
+ * Tries the user's keys in priority order. Any failure (bad key, no credit, rate limit, overload,
+ * unusable output) moves on to the next key; only when every key failed is the error shown.
+ */
 async function call<T extends z.ZodType>(settings: Settings, system: string, user: string, schema: T) {
-  const p = settings.provider;
-  const key = resolveKey(settings, p);
-  const model = settings.models[p]?.trim();
-  if (!model) throw new Error(`Chưa chọn model cho ${label(p)}. Vào Cài đặt để chọn.`);
-  if (p === "anthropic") return callClaude(key, model, system, user, schema);
-  if (p === "openai") return callOpenAI(key, model, system, user, schema);
-  return callGemini(key, model, system, user, schema);
+  const chain = aiChain(settings);
+  if (chain.length === 0) throw new Error("Chưa có API key AI nào. Vào Cài đặt để thêm key.");
+  const failures: string[] = [];
+  for (const [i, k] of chain.entries()) {
+    const last = i === chain.length - 1;
+    try {
+      return await callOne(k, system, user, schema, last);
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (chain.length === 1) throw e;
+      failures.push(`${i + 1}. ${label(k.provider)} ${keyHint(k.key)} (${k.model || "chưa chọn model"}): ${msg}`);
+      if (!last) console.warn(`[ai] key ${i + 1}/${chain.length} (${k.provider}) failed, trying the next: ${msg}`);
+    }
+  }
+  throw new Error(`Tất cả ${chain.length} key AI đều lỗi:\n${failures.join("\n")}`);
 }
 
 export async function analyzePhrase(

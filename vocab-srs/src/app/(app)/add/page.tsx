@@ -164,7 +164,7 @@ function AddForm() {
       </form>
 
       {error && (
-        <div className="rounded-xl bg-red-50 px-4 py-3 text-red-700">
+        <div className="whitespace-pre-line rounded-xl bg-red-50 px-4 py-3 text-red-700">
           {error}
           {/API key|model/i.test(error) && (
             <>

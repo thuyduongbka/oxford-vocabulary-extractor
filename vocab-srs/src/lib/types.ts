@@ -150,10 +150,19 @@ export interface ReviewLogRow {
 
 export type Provider = "anthropic" | "openai" | "gemini";
 
-export interface Settings {
+/** One API key the user added. The list order is the priority: the first key is tried first,
+ * and when a call with it fails the next one is tried, and so on. */
+export interface AiKey {
+  id: string;
   provider: Provider;
-  keys: Partial<Record<Provider, string>>;
-  models: Record<Provider, string>;
+  key: string;
+  model: string;
+}
+
+export const MAX_AI_KEYS = 10;
+
+export interface Settings {
+  aiKeys: AiKey[];
   newPerDay: number;
   /** Reminder times, local "HH:MM" in 15-minute steps, e.g. ["08:00", "21:30"]. */
   notifyTimes: string[];
@@ -173,9 +182,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  provider: "anthropic",
-  keys: {},
-  models: { anthropic: "claude-opus-5-5", openai: "", gemini: "" },
+  aiKeys: [],
   newPerDay: 15,
   notifyTimes: ["08:00", "20:00"],
   timezone: "Asia/Ho_Chi_Minh",
@@ -188,7 +195,17 @@ export const DEFAULT_SETTINGS: Settings = {
 /** info: word + meaning + example; quiz: question, flip, rate remembered/forgot; challenge: write it in English. */
 export type WordStyle = "info" | "quiz" | "challenge";
 
-/** Settings as sent to the browser: keys are never returned, only whether one is set. */
-export interface PublicSettings extends Omit<Settings, "keys"> {
-  keyStatus: Record<Provider, { set: boolean; hint: string; fromEnv: boolean }>;
+/** An AI key as sent to the browser: never the key itself, only its last characters. */
+export interface PublicAiKey {
+  id: string;
+  provider: Provider;
+  model: string;
+  hint: string;
+}
+
+/** Settings as sent to the browser. */
+export interface PublicSettings extends Omit<Settings, "aiKeys"> {
+  aiKeys: PublicAiKey[];
+  /** local development only: providers with a key in an environment variable */
+  envProviders: Provider[];
 }

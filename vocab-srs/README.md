@@ -94,6 +94,8 @@ npx web-push generate-vapid-keys
 | Gemini | `gemini-3.5-flash` | có gói miễn phí, key ở aistudio.google.com |
 | ChatGPT | bấm "Kiểm tra key" để xem danh sách | key ở platform.openai.com |
 
+Trong **Cài đặt → AI phân tích từ** có thể thêm nhiều key (tối đa 10), kể cả nhiều key cùng một loại, mỗi key một model. Thứ tự trong danh sách là thứ tự ưu tiên, đổi bằng nút ↑ ↓. Mỗi lần gọi AI, app thử key số 1 trước. Key đó lỗi vì bất cứ lý do gì (sai key, hết quota, giới hạn tốc độ, quá tải, trả về sai định dạng) thì app thử key tiếp theo. Chỉ khi mọi key đều lỗi mới báo lỗi, kèm lý do của từng key.
+
 ## Thay đổi database
 
 Mỗi thay đổi là một file SQL đánh số trong [`supabase/migrations/`](supabase/migrations/), ví dụ `0003_ten_thay_doi.sql`. Không sửa file đã chạy rồi, chỉ thêm file mới.

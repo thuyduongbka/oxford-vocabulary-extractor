@@ -4,9 +4,11 @@ import path from "path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_SETTINGS,
+  type AiKey,
   type CardRow,
   type Deck,
   type DeckWordRow,
+  type Provider,
   type ReviewLogRow,
   type Settings,
   type SharedWord,
@@ -94,8 +96,28 @@ export interface Store {
   removePushSub(endpoint: string): Promise<void>;
 }
 
-function mergeSettings(data: (Partial<Settings> & { notifyHours?: number[] }) | null | undefined): Settings {
-  const { notifyHours, ...rest } = data ?? {};
+/** Settings saved before multiple keys: one key per provider plus the chosen provider. */
+interface LegacyAi {
+  provider?: Provider;
+  keys?: Partial<Record<Provider, string>>;
+  models?: Partial<Record<Provider, string>>;
+}
+
+const LEGACY_DEFAULT_MODEL: Record<Provider, string> = { anthropic: "claude-opus-5-5", openai: "", gemini: "" };
+
+function legacyAiKeys({ provider, keys = {}, models = {} }: LegacyAi): AiKey[] {
+  const order: Provider[] = ["anthropic", "openai", "gemini"];
+  // the provider that was in use goes first
+  if (provider) order.sort((a, b) => Number(b === provider) - Number(a === provider));
+  return order
+    .filter((p) => keys[p])
+    .map((p) => ({ id: `legacy-${p}`, provider: p, key: keys[p]!, model: models[p] || LEGACY_DEFAULT_MODEL[p] }));
+}
+
+function mergeSettings(
+  data: (Partial<Settings> & LegacyAi & { notifyHours?: number[] }) | null | undefined,
+): Settings {
+  const { notifyHours, provider, keys, models, ...rest } = data ?? {};
   return {
     ...DEFAULT_SETTINGS,
     ...rest,
@@ -103,8 +125,7 @@ function mergeSettings(data: (Partial<Settings> & { notifyHours?: number[] }) | 
     notifyTimes:
       rest.notifyTimes ??
       (notifyHours ? notifyHours.map((h) => `${String(h).padStart(2, "0")}:00`) : DEFAULT_SETTINGS.notifyTimes),
-    keys: { ...(rest.keys ?? {}) },
-    models: { ...DEFAULT_SETTINGS.models, ...(rest.models ?? {}) },
+    aiKeys: rest.aiKeys ?? legacyAiKeys({ provider, keys, models }),
   };
 }
 

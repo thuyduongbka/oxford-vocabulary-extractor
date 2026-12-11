@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client";
 import { WORD_INTERVALS, WORD_STYLES } from "@/lib/options";
-import type { Provider, PublicSettings, WordStyle } from "@/lib/types";
+import type { Provider, PublicAiKey, PublicSettings, WordStyle } from "@/lib/types";
 
 interface Env {
   pushConfigured: boolean;
@@ -85,130 +85,252 @@ export default function SettingsPage() {
   );
 }
 
+type KeyDraft = { provider: Provider; key: string; model: string };
+
 function AISettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) => void }) {
-  const s = data.settings;
-  const [provider, setProvider] = useState<Provider>(s.provider);
-  const [keys, setKeys] = useState<Record<Provider, string>>({ anthropic: "", openai: "", gemini: "" });
-  const [models, setModels] = useState<Record<Provider, string>>(s.models);
-  const [available, setAvailable] = useState<Partial<Record<Provider, string[]>>>({});
-  const [busy, setBusy] = useState("");
+  const keys = data.settings.aiKeys;
+  const env = data.settings.envProviders;
+  /** "new" = adding a key, an id = editing that key, null = form closed */
+  const [editing, setEditing] = useState<string | null>(keys.length === 0 ? "new" : null);
+  const [confirmRemove, setConfirmRemove] = useState("");
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const meta = PROVIDERS.find((p) => p.id === provider)!;
-  const status = s.keyStatus[provider];
+  const asPatch = (k: PublicAiKey) => ({ id: k.id, provider: k.provider, model: k.model });
 
-  async function save(extra?: { clearKey?: boolean }) {
-    setBusy("save");
+  async function saveList(list: { id?: string; provider: Provider; model: string; key?: string }[], okText: string) {
+    setBusy(true);
     setMsg(null);
     try {
-      const r = await api<Resp>("/api/settings", {
-        body: {
-          provider,
-          models,
-          keys: extra?.clearKey ? { [provider]: null } : keys[provider] ? { [provider]: keys[provider] } : {},
-        },
-      });
-      onSaved(r);
-      setKeys((k) => ({ ...k, [provider]: "" }));
-      setMsg({ ok: true, text: extra?.clearKey ? "Đã xoá key." : "Đã lưu." });
+      onSaved(await api<Resp>("/api/settings", { body: { aiKeys: list } }));
+      setMsg({ ok: true, text: okText });
+      return true;
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
+      return false;
     } finally {
-      setBusy("");
+      setBusy(false);
     }
   }
 
-  async function loadModels() {
-    setBusy("models");
-    setMsg(null);
-    try {
-      const r = await api<{ models: string[] }>("/api/models", { body: { provider, apiKey: keys[provider] || undefined } });
-      setAvailable((a) => ({ ...a, [provider]: r.models }));
-      if (!models[provider] && r.models[0]) setModels((m) => ({ ...m, [provider]: r.models[0] }));
-      setMsg({ ok: true, text: `Key hợp lệ. Tìm thấy ${r.models.length} model.` });
-    } catch (e) {
-      setMsg({ ok: false, text: (e as Error).message });
-    } finally {
-      setBusy("");
-    }
+  function move(i: number, dir: -1 | 1) {
+    const list = keys.map(asPatch);
+    [list[i], list[i + dir]] = [list[i + dir], list[i]];
+    saveList(list, "Đã đổi thứ tự.");
   }
 
-  const options = [...new Set([...(available[provider] ?? []), ...meta.suggestions])];
+  async function submit(d: KeyDraft) {
+    const list = keys.map(asPatch) as { id?: string; provider: Provider; model: string; key?: string }[];
+    const entry = { provider: d.provider, model: d.model, key: d.key.trim() || undefined };
+    if (editing === "new") list.push(entry);
+    else list.splice(keys.findIndex((k) => k.id === editing), 1, { ...entry, id: editing! });
+    if (await saveList(list, editing === "new" ? "Đã thêm key." : "Đã lưu.")) setEditing(null);
+  }
+
+  const editingKey = keys.find((k) => k.id === editing);
 
   return (
     <section className="card space-y-4">
       <div>
         <h2 className="font-semibold">AI phân tích từ</h2>
-        <p className="text-sm text-slate-500">Chọn nhà cung cấp rồi dán API key. Đổi qua lại lúc nào cũng được.</p>
+        <p className="text-sm text-slate-500">
+          Thêm một hoặc nhiều API key, cùng loại cũng được. App dùng key số 1 trước; nếu key đó lỗi (sai key, hết
+          quota, quá tải…) thì tự chuyển sang key tiếp theo.
+        </p>
       </div>
+
+      {keys.length > 0 && (
+        <ol className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-200">
+          {keys.map((k, i) => {
+            const meta = PROVIDERS.find((p) => p.id === k.provider)!;
+            return (
+              <li key={k.id} className="flex items-center gap-3 px-3 py-2.5">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-bold text-indigo-700">
+                  {i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">
+                    {meta.name} <span className="font-mono text-xs font-normal text-slate-400">{k.hint}</span>
+                  </p>
+                  <p className="truncate font-mono text-xs text-slate-500">{k.model || "chưa chọn model"}</p>
+                </div>
+                {confirmRemove === k.id ? (
+                  <div className="flex shrink-0 items-center gap-1 text-sm">
+                    <button className="rounded-lg px-2 py-1 text-slate-500" onClick={() => setConfirmRemove("")}>
+                      Huỷ
+                    </button>
+                    <button
+                      className="rounded-lg bg-red-600 px-2 py-1 font-medium text-white"
+                      disabled={busy}
+                      onClick={async () => {
+                        setConfirmRemove("");
+                        await saveList(keys.filter((x) => x.id !== k.id).map(asPatch), "Đã xoá key.");
+                        if (editing === k.id) setEditing(null);
+                      }}
+                    >
+                      Xoá
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex shrink-0 items-center text-slate-400">
+                    <button className="rounded-lg px-1.5 py-1 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label="Ưu tiên hơn">
+                      ↑
+                    </button>
+                    <button className="rounded-lg px-1.5 py-1 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30" disabled={busy || i === keys.length - 1} onClick={() => move(i, 1)} aria-label="Ưu tiên kém hơn">
+                      ↓
+                    </button>
+                    <button className="rounded-lg px-1.5 py-1 text-sm font-medium text-indigo-600 hover:bg-slate-100" onClick={() => { setEditing(k.id); setMsg(null); }}>
+                      Sửa
+                    </button>
+                    <button className="rounded-lg px-1.5 py-1 hover:bg-slate-100 hover:text-red-600" onClick={() => setConfirmRemove(k.id)} aria-label="Xoá key">
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {keys.length === 0 && env.length > 0 && (
+        <p className="text-sm text-slate-500">Đang dùng key từ biến môi trường ({env.join(", ")}) vì chưa lưu key nào.</p>
+      )}
+
+      {editing ? (
+        <KeyForm
+          key={editing}
+          initial={editingKey}
+          busy={busy}
+          canCancel={keys.length > 0}
+          onCancel={() => {
+            setEditing(null);
+            setMsg(null);
+          }}
+          onSubmit={submit}
+          onMessage={setMsg}
+        />
+      ) : (
+        <button
+          className="btn-ghost w-full border-dashed text-sm"
+          onClick={() => {
+            setEditing("new");
+            setMsg(null);
+          }}
+          disabled={keys.length >= 10}
+        >
+          + Thêm key
+        </button>
+      )}
+      {msg && <p className={`whitespace-pre-line text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
+    </section>
+  );
+}
+
+function KeyForm({
+  initial,
+  busy,
+  canCancel,
+  onCancel,
+  onSubmit,
+  onMessage,
+}: {
+  initial?: PublicAiKey;
+  busy: boolean;
+  canCancel: boolean;
+  onCancel: () => void;
+  onSubmit: (d: KeyDraft) => void;
+  onMessage: (m: { ok: boolean; text: string } | null) => void;
+}) {
+  const [provider, setProvider] = useState<Provider>(initial?.provider ?? "gemini");
+  const [key, setKey] = useState("");
+  const [model, setModel] = useState(initial?.model ?? PROVIDERS.find((p) => p.id === "gemini")!.suggestions[0]);
+  const [available, setAvailable] = useState<string[]>([]);
+  const [checking, setChecking] = useState(false);
+  const meta = PROVIDERS.find((p) => p.id === provider)!;
+  // a saved key is kept unless a new one is typed; switching provider needs a new key
+  const keepsSaved = Boolean(initial && initial.provider === provider);
+
+  function pickProvider(p: Provider) {
+    setProvider(p);
+    setAvailable([]);
+    onMessage(null);
+    setModel(initial?.provider === p ? initial.model : (PROVIDERS.find((x) => x.id === p)!.suggestions[0] ?? ""));
+  }
+
+  async function check() {
+    setChecking(true);
+    onMessage(null);
+    try {
+      const r = await api<{ models: string[] }>("/api/models", {
+        body: { provider, apiKey: key.trim() || undefined, keyId: keepsSaved ? initial!.id : undefined },
+      });
+      setAvailable(r.models);
+      if (!model && r.models[0]) setModel(r.models[0]);
+      onMessage({ ok: true, text: `Key hợp lệ. Tìm thấy ${r.models.length} model.` });
+    } catch (e) {
+      onMessage({ ok: false, text: (e as Error).message });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const options = [...new Set([...available, ...meta.suggestions])];
+  const canSave = !busy && (key.trim() !== "" || keepsSaved) && model.trim() !== "";
+
+  return (
+    <form
+      className="space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSave) onSubmit({ provider, key, model });
+      }}
+    >
+      <p className="text-sm font-semibold">{initial ? "Sửa key" : "Thêm key"}</p>
       <div className="grid grid-cols-3 gap-2">
         {PROVIDERS.map((p) => (
           <button
             key={p.id}
-            onClick={() => {
-              setProvider(p.id);
-              setMsg(null);
-            }}
-            className={`rounded-xl px-3 py-2.5 text-sm font-semibold ring-1 ${
+            type="button"
+            onClick={() => pickProvider(p.id)}
+            className={`rounded-xl px-3 py-2 text-sm font-semibold ring-1 ${
               provider === p.id ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-700 ring-slate-200"
             }`}
           >
             {p.name}
-            {s.keyStatus[p.id].set && <span className="ml-1 opacity-80">✓</span>}
           </button>
         ))}
       </div>
-
       <div className="space-y-1.5">
-        <label className="text-sm font-medium" htmlFor="apikey">
-          API key {meta.name}
-        </label>
         <input
-          id="apikey"
           type="password"
           className="input font-mono text-sm"
-          placeholder={status.set ? `Đã lưu (${status.hint}). Dán key mới để thay.` : meta.keyHint}
-          value={keys[provider]}
-          onChange={(e) => setKeys((k) => ({ ...k, [provider]: e.target.value }))}
+          placeholder={keepsSaved ? `Đã lưu (${initial!.hint}). Dán key mới để thay.` : `API key ${meta.name}: ${meta.keyHint}`}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
           autoComplete="off"
+          aria-label={`API key ${meta.name}`}
         />
-        <div className="flex justify-between text-xs">
-          <a href={meta.keyUrl} target="_blank" rel="noreferrer" className="font-medium text-indigo-600">
-            Lấy API key ở đâu? ↗
-          </a>
-          {status.set && !status.fromEnv && (
-            <button className="text-red-600" onClick={() => save({ clearKey: true })}>
-              Xoá key đã lưu
-            </button>
-          )}
-          {status.fromEnv && <span className="text-slate-500">Đang dùng key từ biến môi trường</span>}
-        </div>
+        <a href={meta.keyUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-indigo-600">
+          Lấy API key {meta.name} ở đâu? ↗
+        </a>
       </div>
-
       <div className="space-y-1.5">
-        <label className="text-sm font-medium" htmlFor="model">
-          Model
-        </label>
         <div className="flex gap-2">
           <input
-            id="model"
             list={`models-${provider}`}
             className="input font-mono text-sm"
-            placeholder="Bấm “Kiểm tra key” để xem danh sách"
-            value={models[provider]}
-            onChange={(e) => setModels((m) => ({ ...m, [provider]: e.target.value }))}
+            placeholder="Model, bấm “Kiểm tra key” để xem danh sách"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            aria-label="Model"
           />
           <datalist id={`models-${provider}`}>
             {options.map((m) => (
               <option key={m} value={m} />
             ))}
           </datalist>
-          <button
-            className="btn-ghost shrink-0 text-sm"
-            onClick={loadModels}
-            disabled={busy !== "" || (!keys[provider] && !status.set)}
-          >
-            {busy === "models" ? "…" : "Kiểm tra key"}
+          <button type="button" className="btn-ghost shrink-0 text-sm" onClick={check} disabled={checking || (!key.trim() && !keepsSaved)}>
+            {checking ? "…" : "Kiểm tra key"}
           </button>
         </div>
         {provider === "anthropic" && (
@@ -217,12 +339,17 @@ function AISettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) => void 
           </p>
         )}
       </div>
-
-      {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
-      <button className="btn-primary w-full" onClick={() => save()} disabled={busy !== ""}>
-        {busy === "save" ? "Đang lưu…" : "Lưu cài đặt AI"}
-      </button>
-    </section>
+      <div className="flex gap-2">
+        <button className="btn-primary flex-1" disabled={!canSave}>
+          {busy ? "Đang lưu…" : initial ? "Lưu" : "Thêm key"}
+        </button>
+        {canCancel && (
+          <button type="button" className="btn-ghost" onClick={onCancel}>
+            Huỷ
+          </button>
+        )}
+      </div>
+    </form>
   );
 }
 

@@ -326,7 +326,7 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
                     {grading ? "AI đang chấm…" : "🤖 Nhờ AI chấm câu của tôi"}
                   </button>
                 )}
-                {gradeError && <p className="text-sm text-red-600">{gradeError}</p>}
+                {gradeError && <p className="whitespace-pre-line text-sm text-red-600">{gradeError}</p>}
                 {grade && (
                   <div
                     className={`space-y-1 rounded-xl px-3 py-2 ${

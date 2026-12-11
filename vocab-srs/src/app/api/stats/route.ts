@@ -14,7 +14,6 @@ export async function GET(req: NextRequest) {
       summary,
       totalWords: words.length,
       recent: words.slice(0, 5).map((w) => ({ id: w.id, phrase: w.phrase, meaning_vi: w.analysis.meaning_vi })),
-      provider: settings.provider,
     });
   } catch (e) {
     return jsonError(e);
