@@ -70,12 +70,17 @@ export interface Store {
   removePushSub(endpoint: string): Promise<void>;
 }
 
-function mergeSettings(data: Partial<Settings> | null | undefined): Settings {
+function mergeSettings(data: (Partial<Settings> & { notifyHours?: number[] }) | null | undefined): Settings {
+  const { notifyHours, ...rest } = data ?? {};
   return {
     ...DEFAULT_SETTINGS,
-    ...(data ?? {}),
-    keys: { ...(data?.keys ?? {}) },
-    models: { ...DEFAULT_SETTINGS.models, ...(data?.models ?? {}) },
+    ...rest,
+    // settings saved before reminder times had minutes stored whole hours
+    notifyTimes:
+      rest.notifyTimes ??
+      (notifyHours ? notifyHours.map((h) => `${String(h).padStart(2, "0")}:00`) : DEFAULT_SETTINGS.notifyTimes),
+    keys: { ...(rest.keys ?? {}) },
+    models: { ...DEFAULT_SETTINGS.models, ...(rest.models ?? {}) },
   };
 }
 

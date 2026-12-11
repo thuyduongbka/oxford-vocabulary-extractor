@@ -132,8 +132,11 @@ export interface Settings {
   keys: Partial<Record<Provider, string>>;
   models: Record<Provider, string>;
   newPerDay: number;
-  notifyHours: number[];
+  /** Reminder times, local "HH:MM" in 15-minute steps, e.g. ["08:00", "21:30"]. */
+  notifyTimes: string[];
   timezone: string;
+  /** "2026-12-11T21:30": the last reminder sent, so frequent cron calls never repeat one. */
+  lastNotifiedSlot?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -141,7 +144,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keys: {},
   models: { anthropic: "claude-opus-5-5", openai: "", gemini: "" },
   newPerDay: 15,
-  notifyHours: [8, 20],
+  notifyTimes: ["08:00", "20:00"],
   timezone: "Asia/Ho_Chi_Minh",
 };
 

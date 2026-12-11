@@ -16,6 +16,7 @@ Mỗi cụm từ sinh ra 3 thẻ:
 - Supabase (database): https://supabase.com/dashboard/project/qziguvdffshxqxkqpgla
 - Cloudflare DNS (domain bookquiz.org): https://dash.cloudflare.com/308a05da65c333366b2a49a6ddf1e4da/bookquiz.org/dns/records
 - Vercel (deploy, biến môi trường): https://vercel.com/thuyduongbkas-projects/oxford-vocabulary-extractor
+- cron-job.org (gọi nhắc ôn mỗi 15 phút): https://console.cron-job.org/jobs
 
 ## Chạy thử trên máy
 
@@ -69,10 +70,11 @@ npx web-push generate-vapid-keys
 - Vào **Cài đặt → Bật thông báo trên thiết bị này**, bấm **Gửi thử** để kiểm tra. Máy tính cũng bật được như vậy.
 
 ### 5. Giờ nhắc
-- `vercel.json` đã hẹn Vercel Cron chạy mỗi ngày lúc **8h sáng giờ Việt Nam** (01:05 UTC). Gói miễn phí của Vercel chỉ cho chạy 1 lần mỗi ngày.
-- Muốn nhắc nhiều giờ (ví dụ 8h và 20h, chọn trong Cài đặt): tạo một job miễn phí ở https://cron-job.org, chạy **mỗi giờ** và gọi
-  `https://<app-cua-ban>.vercel.app/api/cron/notify?key=<CRON_SECRET>`.
-  App chỉ gửi thông báo vào những giờ bạn đã chọn và khi có thẻ cần ôn.
+- Mỗi người chọn giờ nhắc trong **Cài đặt**, theo bước 15 phút (ví dụ 08:00, 21:30).
+- `vercel.json` hẹn Vercel Cron chạy mỗi ngày lúc **8h sáng giờ Việt Nam** (01:05 UTC). Gói miễn phí của Vercel chỉ cho chạy 1 lần mỗi ngày.
+- Để nhắc đúng các giờ đã chọn: tạo một job miễn phí ở https://cron-job.org, lịch `*/15 * * * *` (mỗi 15 phút), gọi
+  `https://www.bookquiz.org/api/cron/notify?key=<CRON_SECRET>`.
+  Mỗi lần được gọi, app chỉ gửi cho người nào vừa tới giờ nhắc (trong 15 phút gần nhất) và đang có thẻ cần ôn. Mỗi giờ nhắc chỉ gửi 1 lần.
 
 ## Chọn AI
 

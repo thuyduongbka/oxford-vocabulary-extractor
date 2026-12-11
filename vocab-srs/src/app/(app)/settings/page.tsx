@@ -253,6 +253,12 @@ function sameKey(s: PushSubscription, key: Uint8Array) {
   return a.length === key.length && a.every((v, i) => v === key[i]);
 }
 
+/** "00:00", "00:15", … "23:45" */
+const TIME_OPTIONS = Array.from({ length: 96 }, (_, i) => {
+  const m = i * 15;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+});
+
 function urlBase64ToUint8Array(base64: string) {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
   const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
@@ -262,7 +268,7 @@ function urlBase64ToUint8Array(base64: string) {
 function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) => void }) {
   const support = useSyncExternalStore(noopSubscribe, detectPushSupport, () => "checking" as const);
   const [sub, setSub] = useState<PushSubscription | null>(null);
-  const [hours, setHours] = useState<number[]>(data.settings.notifyHours);
+  const [times, setTimes] = useState<string[]>(data.settings.notifyTimes);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -347,10 +353,11 @@ function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp
     }
   }
 
-  async function saveHours(next: number[]) {
-    setHours(next);
+  async function saveTimes(next: string[]) {
+    const sorted = [...new Set(next)].sort();
+    setTimes(sorted);
     try {
-      onSaved(await api<Resp>("/api/settings", { body: { notifyHours: next } }));
+      onSaved(await api<Resp>("/api/settings", { body: { notifyTimes: sorted } }));
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     }
@@ -397,24 +404,40 @@ function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp
 
       <div className="space-y-2">
         <p className="text-sm font-medium">Giờ nhắc ({data.settings.timezone})</p>
-        <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
-          {Array.from({ length: 18 }, (_, i) => i + 6).map((h) => {
-            const on = hours.includes(h);
-            return (
+        <div className="flex flex-wrap items-center gap-2">
+          {times.map((t) => (
+            <span
+              key={t}
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-600 py-1 pl-3 pr-1 text-sm font-medium text-white"
+            >
+              {t}
               <button
-                key={h}
-                onClick={() => saveHours(on ? hours.filter((x) => x !== h) : [...hours, h].sort((a, b) => a - b))}
-                className={`rounded-lg py-1.5 text-sm font-medium ring-1 ${
-                  on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-600 ring-slate-200"
-                }`}
+                onClick={() => saveTimes(times.filter((x) => x !== t))}
+                className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-indigo-500"
+                aria-label={`Bỏ giờ ${t}`}
               >
-                {h}h
+                ✕
               </button>
-            );
-          })}
+            </span>
+          ))}
+          {times.length === 0 && <span className="text-sm text-slate-500">Chưa có giờ nhắc nào.</span>}
+          <select
+            className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700"
+            value=""
+            onChange={(e) => e.target.value && saveTimes([...times, e.target.value])}
+            aria-label="Thêm giờ nhắc"
+          >
+            <option value="">+ Thêm giờ</option>
+            {TIME_OPTIONS.filter((t) => !times.includes(t)).map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
         </div>
         <p className="text-xs text-slate-500">
-          Chỉ nhắc khi có thẻ cần ôn. Lưu ý: gói miễn phí của Vercel chỉ cho chạy hẹn giờ 1 lần mỗi ngày. Muốn nhắc nhiều giờ khác nhau thì dùng cron-job.org (xem README).
+          Chỉ nhắc khi có thẻ cần ôn. Giờ chọn được theo bước 15 phút; để nhắc đúng giờ cần một job trên cron-job.org gọi
+          server mỗi 15 phút (xem README). Không có job đó thì chỉ có 1 lần nhắc lúc 8h sáng.
         </p>
       </div>
 

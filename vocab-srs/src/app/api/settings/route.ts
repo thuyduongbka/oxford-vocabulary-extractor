@@ -3,6 +3,7 @@ import { jsonError, requireUser } from "@/lib/auth";
 import { db, usingSupabase } from "@/lib/db";
 import { envKey } from "@/lib/llm";
 import { pushConfigured } from "@/lib/push";
+import { formatTime, parseTime } from "@/lib/time";
 import type { Provider, PublicSettings, Settings } from "@/lib/types";
 
 const PROVIDERS: Provider[] = ["anthropic", "openai", "gemini"];
@@ -42,7 +43,7 @@ interface SettingsPatch {
   /** string = set new key, null = remove saved key, missing = keep */
   keys?: Partial<Record<Provider, string | null>>;
   newPerDay?: number;
-  notifyHours?: number[];
+  notifyTimes?: string[];
   timezone?: string;
 }
 
@@ -63,10 +64,9 @@ export async function POST(req: NextRequest) {
     if (typeof patch.newPerDay === "number" && patch.newPerDay >= 0 && patch.newPerDay <= 200) {
       s.newPerDay = Math.round(patch.newPerDay);
     }
-    if (Array.isArray(patch.notifyHours)) {
-      s.notifyHours = [...new Set(patch.notifyHours.map(Number).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort(
-        (a, b) => a - b,
-      );
+    if (Array.isArray(patch.notifyTimes)) {
+      const mins = patch.notifyTimes.map((t) => parseTime(String(t))).filter((m): m is number => m !== null);
+      s.notifyTimes = [...new Set(mins)].sort((a, b) => a - b).slice(0, 24).map(formatTime);
     }
     if (typeof patch.timezone === "string" && patch.timezone.trim()) {
       try {

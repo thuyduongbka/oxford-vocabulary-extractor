@@ -4,7 +4,7 @@ import { jsonError } from "@/lib/auth";
 import { db, type PushSub } from "@/lib/db";
 import { pushConfigured, sendToSubs } from "@/lib/push";
 import { dueSummary } from "@/lib/queue";
-import { hourIn } from "@/lib/time";
+import { localTimeIn, parseTime, TIME_STEP_MIN } from "@/lib/time";
 
 export const maxDuration = 60;
 
@@ -20,9 +20,10 @@ function authorized(req: NextRequest) {
 }
 
 /**
- * Called by a scheduler (Vercel Cron daily, or cron-job.org hourly).
- * For each user with a device registered: sends a reminder when the current hour (in that user's
- * time zone) is one of their notification hours and something is due. `?force=1` skips the hour check.
+ * Called by a scheduler (Vercel Cron daily, or cron-job.org every 15 minutes).
+ * For each user with a device registered: sends a reminder when one of their reminder times fell
+ * within the last 15 minutes (their time zone) and something is due, once per reminder time.
+ * `?force=1` skips the time checks (for testing).
  */
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -39,7 +40,14 @@ export async function GET(req: NextRequest) {
     const results = await Promise.all(
       [...byUser].map(async ([userId, subs]) => {
         const settings = await store.getSettings(userId);
-        if (!force && !settings.notifyHours.includes(hourIn(settings.timezone))) return "not this hour";
+        const now = localTimeIn(settings.timezone);
+        const time = settings.notifyTimes.find((t) => {
+          const m = parseTime(t);
+          return m !== null && now.minutes - m >= 0 && now.minutes - m < TIME_STEP_MIN;
+        });
+        if (!force && !time) return "not a reminder time";
+        const slot = `${now.date}T${time ?? "force"}`;
+        if (!force && settings.lastNotifiedSlot === slot) return "already sent";
         const due = await dueSummary(userId, settings);
         if (due.total === 0) return "nothing due";
         const parts = [];
@@ -50,6 +58,7 @@ export async function GET(req: NextRequest) {
           body: `Bạn có ${parts.join(" và ")}. Chỉ mất vài phút thôi!`,
           url: "/review",
         });
+        if (r.sent > 0) await store.saveSettings(userId, { ...settings, lastNotifiedSlot: slot });
         return `sent ${r.sent}`;
       }),
     );
