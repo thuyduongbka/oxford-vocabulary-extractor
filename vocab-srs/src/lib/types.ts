@@ -55,6 +55,34 @@ export type Grade = z.infer<typeof GradeSchema>;
 
 export type CardKind = "recognition" | "cloze" | "production";
 
+export interface User {
+  id: string;
+  email: string;
+  password_hash: string;
+  created_at: string;
+}
+
+/** One AI analysis per phrase, shared by every user who saves that phrase. */
+export interface SharedWord {
+  id: string;
+  phrase: string;
+  analysis: Analysis;
+  created_by: string | null;
+  created_at: string;
+}
+
+/** A phrase in one user's notebook: points at a SharedWord plus the user's own notes. */
+export interface UserWordRow {
+  id: string;
+  user_id: string;
+  word_id: string;
+  context: string | null;
+  source_url: string | null;
+  context_meaning_vi: string | null;
+  created_at: string;
+}
+
+/** What the app shows: the shared analysis merged with this user's notes. `id` is the shared word id. */
 export interface Word {
   id: string;
   phrase: string;
@@ -80,6 +108,7 @@ export interface FsrsState {
 
 export interface CardRow {
   id: string;
+  user_id: string;
   word_id: string;
   kind: CardKind;
   fsrs: FsrsState;
@@ -89,6 +118,7 @@ export interface CardRow {
 }
 
 export interface ReviewLogRow {
+  user_id: string;
   card_id: string;
   rating: number;
   prev_state: number;

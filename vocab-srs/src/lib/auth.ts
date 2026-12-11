@@ -1,48 +1,88 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "crypto";
+import { promisify } from "util";
 import { NextResponse, type NextRequest } from "next/server";
 
-export const AUTH_COOKIE = "vs_auth";
+export const AUTH_COOKIE = "vs_session";
+const SESSION_DAYS = 180;
 
-function expectedToken(): string | null {
-  const pw = process.env.APP_PASSWORD;
-  if (!pw) return null;
-  return createHmac("sha256", pw).update("vocab-srs-v1").digest("hex");
-}
+const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
-export function tokenForPassword(password: string): string | null {
-  const expected = expectedToken();
-  if (!expected) return null;
-  const given = createHmac("sha256", password).update("vocab-srs-v1").digest("hex");
-  return safeEqual(given, expected) ? expected : null;
-}
-
-function safeEqual(a: string, b: string) {
-  const ba = Buffer.from(a);
-  const bb = Buffer.from(b);
+function safeEqual(a: Buffer | string, b: Buffer | string) {
+  const ba = Buffer.isBuffer(a) ? a : Buffer.from(a);
+  const bb = Buffer.isBuffer(b) ? b : Buffer.from(b);
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
-/** True when no password is configured and we are running locally (dev convenience). */
-export function authDisabled() {
-  return !process.env.APP_PASSWORD && !process.env.VERCEL && process.env.NODE_ENV !== "production";
+// ---------- passwords ----------
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(password, salt, 64);
+  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
 }
 
-export function isAuthed(req: NextRequest): boolean {
-  if (authDisabled()) return true;
-  const expected = expectedToken();
-  if (!expected) return false; // deployed without APP_PASSWORD: lock everything
-  const got = req.cookies.get(AUTH_COOKIE)?.value ?? "";
-  return safeEqual(got, expected);
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [algo, saltHex, hashHex] = stored.split("$");
+  if (algo !== "scrypt" || !saltHex || !hashHex) return false;
+  const hash = await scryptAsync(password, Buffer.from(saltHex, "hex"), 64);
+  return safeEqual(hash, Buffer.from(hashHex, "hex"));
 }
 
-/** Returns a 401 response when the request is not logged in, otherwise null. */
-export function requireAuth(req: NextRequest): NextResponse | null {
-  if (isAuthed(req)) return null;
-  const msg = process.env.APP_PASSWORD
-    ? "Chưa đăng nhập"
-    : "Server chưa đặt APP_PASSWORD — hãy thêm biến môi trường này rồi deploy lại.";
-  return NextResponse.json({ error: msg }, { status: 401 });
+// ---------- session cookie: "<userId>.<expiresUnix>.<hmac>" ----------
+
+function sessionSecret(): string {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  // The service-role key is already the most sensitive secret on the server, so deriving from it
+  // avoids one more environment variable without weakening anything.
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return createHash("sha256").update(`vocab-srs-session:${process.env.SUPABASE_SERVICE_ROLE_KEY}`).digest("hex");
+  }
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    throw new Error("Server chưa có SESSION_SECRET hoặc SUPABASE_SERVICE_ROLE_KEY.");
+  }
+  return "local-dev-only-secret";
+}
+
+function sign(payload: string) {
+  return createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+}
+
+export function setSession(res: NextResponse, userId: string) {
+  const exp = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400;
+  const payload = `${userId}.${exp}`;
+  res.cookies.set(AUTH_COOKIE, `${payload}.${sign(payload)}`, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_DAYS * 86400,
+  });
+}
+
+export function clearSession(res: NextResponse) {
+  res.cookies.delete(AUTH_COOKIE);
+}
+
+export function sessionUserId(req: NextRequest): string | null {
+  const raw = req.cookies.get(AUTH_COOKIE)?.value;
+  if (!raw) return null;
+  const parts = raw.split(".");
+  if (parts.length !== 3) return null;
+  const [userId, exp, sig] = parts;
+  if (!safeEqual(sig, sign(`${userId}.${exp}`))) return null;
+  if (Number(exp) * 1000 < Date.now()) return null;
+  return userId;
+}
+
+/** Returns the logged-in user's id, or a 401 response. */
+export function requireUser(req: NextRequest): string | NextResponse {
+  const id = sessionUserId(req);
+  return id ?? NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
+}
+
+export function normalizeEmail(email: string) {
+  return email.trim().toLowerCase();
 }
 
 export function jsonError(e: unknown, status = 500) {

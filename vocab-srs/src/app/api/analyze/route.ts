@@ -1,22 +1,36 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { jsonError, requireAuth } from "@/lib/auth";
+import { jsonError, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { analyzePhrase } from "@/lib/llm";
 
 export const maxDuration = 60;
 
+/**
+ * POST { phrase, context?, force? }
+ * If someone already saved this phrase, its analysis is returned at once (no AI call, no key needed)
+ * unless `force` asks for a fresh one, e.g. to explain the user's own context sentence.
+ */
 export async function POST(req: NextRequest) {
-  const denied = requireAuth(req);
-  if (denied) return denied;
+  const userId = requireUser(req);
+  if (userId instanceof NextResponse) return userId;
   try {
-    const { phrase, context } = (await req.json()) as { phrase?: string; context?: string };
+    const { phrase, context, force } = (await req.json()) as { phrase?: string; context?: string; force?: boolean };
     const p = phrase?.trim();
     if (!p) return NextResponse.json({ error: "Hãy nhập từ hoặc cụm từ" }, { status: 400 });
     if (p.length > 200) return NextResponse.json({ error: "Cụm từ quá dài (tối đa 200 ký tự)" }, { status: 400 });
     const store = db();
-    const [settings, existing] = await Promise.all([store.getSettings(), store.findWordByPhrase(p)]);
-    const analysis = await analyzePhrase(settings, p, context?.slice(0, 1000));
-    return NextResponse.json({ analysis, existingId: existing?.id ?? null });
+    const shared = await store.findSharedByPhrase(p);
+    const inNotebook = shared ? Boolean(await store.getWord(userId, shared.id)) : false;
+    if (shared && !force) {
+      return NextResponse.json({
+        analysis: { ...shared.analysis, context_meaning_vi: "" },
+        sharedId: shared.id,
+        inNotebook,
+        reused: true,
+      });
+    }
+    const analysis = await analyzePhrase(await store.getSettings(userId), p, context?.slice(0, 1000));
+    return NextResponse.json({ analysis, sharedId: shared?.id ?? null, inNotebook, reused: false });
   } catch (e) {
     return jsonError(e, 502);
   }

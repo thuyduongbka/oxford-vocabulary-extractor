@@ -25,14 +25,28 @@ npm install
 npm run dev        # mở http://localhost:3000
 ```
 
-Khi chạy trên máy mà chưa cấu hình gì: không cần mật khẩu, dữ liệu lưu ở `.data/db.json`. Vào **Cài đặt**, chọn AI và dán API key là dùng được.
+Khi chạy trên máy mà chưa cấu hình gì, dữ liệu lưu ở `.data/db-v2.json`. Tạo tài khoản, rồi vào **Cài đặt** chọn AI và dán API key là dùng được.
+
+## Nhiều người dùng
+
+- Ai có link cũng tự **tạo tài khoản** bằng email và mật khẩu. Mỗi người có sổ từ, lịch ôn, giờ nhắc và thông báo riêng.
+- Mỗi người **tự dán API key AI** của mình trong Cài đặt. Key không dùng chung.
+- **Một cụm từ chỉ được phân tích và lưu một lần.** Người sau thêm đúng cụm đó thì thấy phân tích ngay, không tốn lượt AI. Sổ của họ chỉ trỏ tới bản phân tích chung, kèm câu gốc và link video riêng của họ.
+- **Chia sẻ từ:** mở một từ rồi bấm **↗ Chia sẻ**. Người nhận mở link và bấm **+ Thêm vào sổ**, bản phân tích không bị lưu lại lần nữa.
+- Khi không còn ai giữ một cụm từ trong sổ, bản phân tích của nó tự bị xoá.
+
+### Nâng cấp database cũ (bản 1 người dùng) lên nhiều người dùng
+1. Vào Supabase **SQL Editor**, chạy file [`supabase/migrate-multiuser.sql`](supabase/migrate-multiuser.sql). App cũ vẫn chạy bình thường sau bước này.
+2. Deploy bản mới, mở app và **tạo tài khoản** cho bạn.
+3. Quay lại SQL Editor, chạy `select claim_legacy_data('email-cua-ban@...');` để gắn toàn bộ từ, lịch ôn và cài đặt cũ vào tài khoản đó.
+4. Biến `APP_PASSWORD` trên Vercel không còn dùng nữa, có thể xoá.
 
 ## Đưa lên mạng để dùng trên điện thoại (miễn phí)
 
 ### 1. Supabase (cơ sở dữ liệu)
 1. Tạo project tại https://supabase.com.
 2. Vào **SQL Editor → New query**, dán nội dung file [`supabase/schema.sql`](supabase/schema.sql) rồi bấm **Run**.
-3. Vào **Project Settings → API**, lấy **Project URL** và khoá **service_role**.
+3. Lấy **Project URL** (Project Settings → Data API) và **Secret key** `sb_secret_…` (Project Settings → API Keys).
 
 ### 2. Khoá cho thông báo đẩy (chạy 1 lần)
 ```bash
@@ -46,15 +60,14 @@ npx web-push generate-vapid-keys
 
 | Biến | Giá trị |
 |---|---|
-| `APP_PASSWORD` | mật khẩu để mở app |
 | `SUPABASE_URL` | Project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | khoá service_role |
+| `SUPABASE_SERVICE_ROLE_KEY` | Secret key `sb_secret_…` |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Public Key ở bước 2 |
 | `VAPID_PRIVATE_KEY` | Private Key ở bước 2 |
 | `VAPID_SUBJECT` | `mailto:email-cua-ban@...` |
 | `CRON_SECRET` | một chuỗi ngẫu nhiên dài |
 
-4. Bấm **Deploy**. API key của AI thì dán trong trang Cài đặt của app, không cần đặt ở đây.
+4. Bấm **Deploy**. Mỗi người tự dán API key AI trong trang Cài đặt của app.
 
 ### 4. Cài lên điện thoại và bật thông báo
 - **Android (Chrome):** mở link app, chọn menu ⋮ → **Thêm vào màn hình chính**.

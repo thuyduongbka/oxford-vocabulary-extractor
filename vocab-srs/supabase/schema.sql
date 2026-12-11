@@ -1,16 +1,40 @@
--- Run once in Supabase: Dashboard → SQL Editor → New query → paste → Run.
+-- New installs: run once in Supabase: Dashboard → SQL Editor → New query → paste → Run.
+-- (Upgrading a database created by the single-user version? Run migrate-multiuser.sql instead.)
 
-create table if not exists words (
+create table if not exists users (
   id uuid primary key,
-  phrase text not null,
-  analysis jsonb not null,
-  context text,
-  source_url text,
+  email text not null unique,
+  password_hash text not null,
   created_at timestamptz not null default now()
 );
 
+-- One AI analysis per phrase, shared by everyone who saves that phrase.
+create table if not exists words (
+  id uuid primary key,
+  phrase text not null,
+  phrase_key text generated always as (lower(btrim(phrase))) stored,
+  analysis jsonb not null,
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists words_phrase_key_idx on words (phrase_key);
+
+-- Each user's notebook: a reference to the shared analysis plus the user's own notes.
+create table if not exists user_words (
+  id uuid primary key,
+  user_id uuid references users(id) on delete cascade,
+  word_id uuid not null references words(id) on delete cascade,
+  context text,
+  source_url text,
+  context_meaning_vi text,
+  created_at timestamptz not null default now(),
+  unique (user_id, word_id)
+);
+create index if not exists user_words_word_idx on user_words (word_id);
+
 create table if not exists cards (
   id uuid primary key,
+  user_id uuid references users(id) on delete cascade,
   word_id uuid not null references words(id) on delete cascade,
   kind text not null check (kind in ('recognition', 'cloze', 'production')),
   fsrs jsonb not null,
@@ -18,25 +42,27 @@ create table if not exists cards (
   state smallint not null default 0,
   created_at timestamptz not null default now()
 );
-create index if not exists cards_due_idx on cards (state, due);
+create index if not exists cards_user_due_idx on cards (user_id, state, due);
 create index if not exists cards_word_idx on cards (word_id);
 
 create table if not exists review_logs (
   id bigint generated always as identity primary key,
+  user_id uuid references users(id) on delete cascade,
   card_id uuid not null references cards(id) on delete cascade,
   rating smallint not null,
   prev_state smallint not null,
   reviewed_at timestamptz not null default now()
 );
-create index if not exists review_logs_time_idx on review_logs (reviewed_at);
+create index if not exists review_logs_user_time_idx on review_logs (user_id, reviewed_at);
 
-create table if not exists settings (
-  id int primary key default 1 check (id = 1),
+create table if not exists user_settings (
+  user_id uuid primary key references users(id) on delete cascade,
   data jsonb not null default '{}'::jsonb
 );
 
 create table if not exists push_subscriptions (
   endpoint text primary key,
+  user_id uuid references users(id) on delete cascade,
   subscription jsonb not null,
   created_at timestamptz not null default now()
 );
@@ -48,8 +74,10 @@ grant select, insert, update, delete on all tables in schema public to service_r
 grant usage, select on all sequences in schema public to service_role;
 
 -- Only the server (service-role key) may touch these tables; the public anon key gets nothing.
+alter table users enable row level security;
 alter table words enable row level security;
+alter table user_words enable row level security;
 alter table cards enable row level security;
 alter table review_logs enable row level security;
-alter table settings enable row level security;
+alter table user_settings enable row level security;
 alter table push_subscriptions enable row level security;

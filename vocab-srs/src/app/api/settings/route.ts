@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { authDisabled, jsonError, requireAuth } from "@/lib/auth";
+import { jsonError, requireUser } from "@/lib/auth";
 import { db, usingSupabase } from "@/lib/db";
 import { envKey } from "@/lib/llm";
 import { pushConfigured } from "@/lib/push";
@@ -22,15 +22,15 @@ function env() {
     pushConfigured: pushConfigured(),
     vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "",
     usingSupabase: usingSupabase(),
-    authDisabled: authDisabled(),
   };
 }
 
 export async function GET(req: NextRequest) {
-  const denied = requireAuth(req);
-  if (denied) return denied;
+  const userId = requireUser(req);
+  if (userId instanceof NextResponse) return userId;
   try {
-    return NextResponse.json({ settings: toPublic(await db().getSettings()), env: env() });
+    const [settings, user] = await Promise.all([db().getSettings(userId), db().getUser(userId)]);
+    return NextResponse.json({ settings: toPublic(settings), env: env(), email: user?.email ?? "" });
   } catch (e) {
     return jsonError(e);
   }
@@ -47,11 +47,11 @@ interface SettingsPatch {
 }
 
 export async function POST(req: NextRequest) {
-  const denied = requireAuth(req);
-  if (denied) return denied;
+  const userId = requireUser(req);
+  if (userId instanceof NextResponse) return userId;
   try {
     const patch = (await req.json()) as SettingsPatch;
-    const s = await db().getSettings();
+    const s = await db().getSettings(userId);
     if (patch.provider && PROVIDERS.includes(patch.provider)) s.provider = patch.provider;
     for (const p of PROVIDERS) {
       const m = patch.models?.[p];
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Múi giờ không hợp lệ" }, { status: 400 });
       }
     }
-    await db().saveSettings(s);
+    await db().saveSettings(userId, s);
     return NextResponse.json({ settings: toPublic(s), env: env() });
   } catch (e) {
     return jsonError(e);

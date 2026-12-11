@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client";
 import type { Provider, PublicSettings } from "@/lib/types";
@@ -8,9 +9,8 @@ interface Env {
   pushConfigured: boolean;
   vapidPublicKey: string;
   usingSupabase: boolean;
-  authDisabled: boolean;
 }
-type Resp = { settings: PublicSettings; env: Env };
+type Resp = { settings: PublicSettings; env: Env; email?: string };
 
 const PROVIDERS: { id: Provider; name: string; keyUrl: string; keyHint: string; suggestions: string[] }[] = [
   {
@@ -33,10 +33,14 @@ const PROVIDERS: { id: Provider; name: string; keyUrl: string; keyHint: string; 
 export default function SettingsPage() {
   const [data, setData] = useState<Resp | null>(null);
   const [error, setError] = useState("");
+  const welcome = useSearchParams().get("welcome") === "1";
 
   useEffect(() => {
     api<Resp>("/api/settings").then(setData).catch((e) => setError(e.message));
   }, []);
+
+  // POST responses don't repeat the account email, so keep the one we already have
+  const onSaved = (r: Resp) => setData((prev) => ({ ...r, email: r.email ?? prev?.email }));
 
   if (error && !data) return <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>;
   if (!data) return <div className="card h-64 animate-pulse" />;
@@ -44,16 +48,26 @@ export default function SettingsPage() {
   return (
     <div className="space-y-5">
       <h1 className="text-lg font-bold">Cài đặt</h1>
-      <AISettings data={data} onSaved={setData} />
-      <NotificationSettings data={data} onSaved={setData} />
-      <StudySettings data={data} onSaved={setData} />
+      {welcome && (
+        <p className="rounded-xl bg-emerald-50 px-4 py-3 text-emerald-800">
+          Chào mừng bạn! Bước đầu tiên: chọn AI và dán API key của riêng bạn bên dưới. Gemini có gói miễn phí:
+          bấm “Lấy API key ở đâu?” để tạo.
+        </p>
+      )}
+      <AISettings data={data} onSaved={onSaved} />
+      <NotificationSettings data={data} onSaved={onSaved} />
+      <StudySettings data={data} onSaved={onSaved} />
       <section className="card space-y-2 text-sm text-slate-600">
         <p>
           Lưu dữ liệu:{" "}
-          <b>{data.env.usingSupabase ? "Supabase (đồng bộ mọi thiết bị)" : "file cục bộ .data/db.json (chế độ thử trên máy)"}</b>
+          <b>{data.env.usingSupabase ? "Supabase (đồng bộ mọi thiết bị)" : "file cục bộ .data/db-v2.json (chế độ thử trên máy)"}</b>
         </p>
-        {!data.env.authDisabled && (
-          <button
+        {data.email && (
+          <p>
+            Tài khoản: <b>{data.email}</b>
+          </p>
+        )}
+        <button
             className="font-medium text-red-600"
             onClick={async () => {
               await api("/api/login", { method: "DELETE" });
@@ -64,7 +78,6 @@ export default function SettingsPage() {
           >
             Đăng xuất
           </button>
-        )}
       </section>
     </div>
   );

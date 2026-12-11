@@ -1,15 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { jsonError, requireAuth } from "@/lib/auth";
+import { jsonError, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { dueSummary } from "@/lib/queue";
 
 export async function GET(req: NextRequest) {
-  const denied = requireAuth(req);
-  if (denied) return denied;
+  const userId = requireUser(req);
+  if (userId instanceof NextResponse) return userId;
   try {
     const store = db();
-    const settings = await store.getSettings();
-    const [summary, words] = await Promise.all([dueSummary(settings), store.listWords()]);
+    const settings = await store.getSettings(userId);
+    const [summary, words] = await Promise.all([dueSummary(userId, settings), store.listWords(userId)]);
     return NextResponse.json({
       summary,
       totalWords: words.length,

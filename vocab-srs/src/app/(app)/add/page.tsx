@@ -5,7 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { AnalysisView } from "@/components/AnalysisView";
 import { api } from "@/lib/client";
-import type { Analysis, Word } from "@/lib/types";
+import type { Analysis } from "@/lib/types";
+
+type AnalyzeResp = { analysis: Analysis; sharedId: string | null; inNotebook: boolean; reused: boolean };
 
 export default function AddPage() {
   return (
@@ -22,23 +24,19 @@ function AddForm() {
   const [context, setContext] = useState(params.get("context") ?? "");
   const [source, setSource] = useState(params.get("url") ?? "");
   const [showMore, setShowMore] = useState(Boolean(params.get("context") || params.get("url")));
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
-  const [existingId, setExistingId] = useState<string | null>(null);
+  const [result, setResult] = useState<AnalyzeResp | null>(null);
+  const analysis = result?.analysis ?? null;
   const [busy, setBusy] = useState<"" | "analyze" | "save">("");
   const [error, setError] = useState("");
   const autoRan = useRef(false);
 
-  async function analyze() {
+  async function analyze(force = false) {
     if (!phrase.trim()) return;
     setBusy("analyze");
     setError("");
-    setAnalysis(null);
+    setResult(null);
     try {
-      const r = await api<{ analysis: Analysis; existingId: string | null }>("/api/analyze", {
-        body: { phrase, context },
-      });
-      setAnalysis(r.analysis);
-      setExistingId(r.existingId);
+      setResult(await api<AnalyzeResp>("/api/analyze", { body: { phrase, context, force } }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -47,18 +45,24 @@ function AddForm() {
   }
 
   async function save() {
-    if (!analysis) return;
+    if (!result) return;
     setBusy("save");
     setError("");
     try {
-      await api<{ word: Word }>("/api/words", {
-        body: { phrase: phrase.trim(), analysis, context, source_url: source },
+      await api("/api/words", {
+        body: {
+          phrase: phrase.trim(),
+          sharedId: result.sharedId ?? undefined,
+          // a reused analysis is already stored; a fresh one is sent so its context explanation is kept
+          analysis: result.reused ? undefined : result.analysis,
+          context,
+          source_url: source,
+        },
       });
       setPhrase("");
       setContext("");
       setSource("");
-      setAnalysis(null);
-      setExistingId(null);
+      setResult(null);
       router.replace("/add?saved=1");
     } catch (e) {
       setError((e as Error).message);
@@ -151,26 +155,35 @@ function AddForm() {
         </div>
       )}
 
-      {analysis && (
+      {result && analysis && (
         <>
-          {existingId && (
+          {result.inNotebook ? (
             <p className="rounded-xl bg-amber-50 px-4 py-3 text-amber-800">
-              Cụm này đã có trong sổ.{" "}
-              <Link href={`/words/${existingId}`} className="font-semibold underline">
+              Cụm này đã có trong sổ của bạn.{" "}
+              <Link href={`/words/${result.sharedId}`} className="font-semibold underline">
                 Xem bản đã lưu
               </Link>
             </p>
+          ) : (
+            result.reused && (
+              <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                Cụm này đã có người phân tích nên hiện ngay, không tốn lượt AI của bạn.
+                {context.trim() && " Bấm “Phân tích lại” nếu muốn AI giải thích theo câu của bạn."}
+              </p>
+            )
           )}
           <article className="card">
             <AnalysisView a={analysis} context={context} sourceUrl={source} />
           </article>
           <div className="sticky bottom-20 z-10 flex gap-2 sm:bottom-4">
-            <button className="btn-ghost flex-1" onClick={analyze} disabled={busy !== ""}>
+            <button className="btn-ghost flex-1" onClick={() => analyze(true)} disabled={busy !== ""}>
               Phân tích lại
             </button>
-            <button className="btn-primary flex-[2]" onClick={save} disabled={busy !== ""}>
-              {busy === "save" ? "Đang lưu…" : "Lưu & bắt đầu ôn"}
-            </button>
+            {!result.inNotebook && (
+              <button className="btn-primary flex-[2]" onClick={save} disabled={busy !== ""}>
+                {busy === "save" ? "Đang lưu…" : "Lưu & bắt đầu ôn"}
+              </button>
+            )}
           </div>
         </>
       )}

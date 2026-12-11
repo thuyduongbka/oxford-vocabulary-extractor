@@ -17,7 +17,10 @@ const ENV_KEYS: Record<Provider, string> = {
   gemini: "GEMINI_API_KEY",
 };
 
+/** Keys from environment variables are a local-development convenience only: once deployed,
+ * every user must bring their own key so nobody spends someone else's quota. */
 export function envKey(p: Provider): string | undefined {
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") return undefined;
   return process.env[ENV_KEYS[p]] || undefined;
 }
 

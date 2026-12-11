@@ -1,6 +1,6 @@
-﻿import "server-only";
+import "server-only";
 import * as webpush from "web-push";
-import { db } from "./db";
+import { db, type PushSub } from "./db";
 
 let configured = false;
 
@@ -27,11 +27,10 @@ export interface PushPayload {
   url?: string;
 }
 
-/** Sends to every saved device. Subscriptions that the browser has revoked are removed. */
-export async function sendToAll(payload: PushPayload): Promise<{ sent: number; removed: number }> {
+/** Sends to the given devices. Subscriptions that the browser has revoked are removed. */
+export async function sendToSubs(subs: PushSub[], payload: PushPayload): Promise<{ sent: number; removed: number }> {
   setup();
   const store = db();
-  const subs = await store.listPushSubs();
   let sent = 0;
   let removed = 0;
   await Promise.all(

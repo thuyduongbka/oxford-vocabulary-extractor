@@ -39,12 +39,13 @@ export function fromFsrsState(s: FsrsState): Card {
  */
 const KIND_DELAY_DAYS: Record<CardKind, number> = { recognition: 0, cloze: 1, production: 3 };
 
-export function newCardsForWord(wordId: string, now = new Date()): CardRow[] {
+export function newCardsForWord(userId: string, wordId: string, now = new Date()): CardRow[] {
   return (Object.keys(KIND_DELAY_DAYS) as CardKind[]).map((kind) => {
     const due = new Date(now.getTime() + KIND_DELAY_DAYS[kind] * 86_400_000);
     const c = createEmptyCard(due);
     return {
       id: crypto.randomUUID(),
+      user_id: userId,
       word_id: wordId,
       kind,
       fsrs: toFsrsState(c),

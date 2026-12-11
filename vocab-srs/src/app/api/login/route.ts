@@ -1,30 +1,27 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AUTH_COOKIE, authDisabled, tokenForPassword } from "@/lib/auth";
+import { clearSession, jsonError, normalizeEmail, setSession, verifyPassword } from "@/lib/auth";
+import { db } from "@/lib/db";
 
+/** POST { email, password }: log in. */
 export async function POST(req: NextRequest) {
-  if (authDisabled()) return NextResponse.json({ ok: true });
-  if (!process.env.APP_PASSWORD) {
-    return NextResponse.json(
-      { error: "Server chưa đặt APP_PASSWORD — thêm biến môi trường này rồi deploy lại." },
-      { status: 500 },
-    );
+  try {
+    const { email, password } = (await req.json().catch(() => ({}))) as { email?: string; password?: string };
+    if (!email || !password) return NextResponse.json({ error: "Nhập email và mật khẩu" }, { status: 400 });
+    const user = await db().findUserByEmail(normalizeEmail(email));
+    if (!user || !(await verifyPassword(password, user.password_hash))) {
+      return NextResponse.json({ error: "Sai email hoặc mật khẩu" }, { status: 401 });
+    }
+    const res = NextResponse.json({ ok: true });
+    setSession(res, user.id);
+    return res;
+  } catch (e) {
+    return jsonError(e);
   }
-  const { password } = (await req.json().catch(() => ({}))) as { password?: string };
-  const token = tokenForPassword(password ?? "");
-  if (!token) return NextResponse.json({ error: "Sai mật khẩu" }, { status: 401 });
-  const res = NextResponse.json({ ok: true });
-  res.cookies.set(AUTH_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 365,
-  });
-  return res;
 }
 
+/** DELETE: log out. */
 export async function DELETE() {
   const res = NextResponse.json({ ok: true });
-  res.cookies.delete(AUTH_COOKIE);
+  clearSession(res);
   return res;
 }
