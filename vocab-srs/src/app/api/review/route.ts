@@ -14,8 +14,13 @@ export async function GET(req: NextRequest) {
     const settings = await store.getSettings(userId);
     const now = new Date();
     const stats = await todayStats(userId, settings, now);
+    // ?deck=<id>: only that deck's words (same schedule and daily new-card limit)
+    const deckId = req.nextUrl.searchParams.get("deck");
+    const deck = deckId ? await store.getDeck(deckId) : null;
+    if (deckId && deck?.user_id !== userId) return NextResponse.json({ error: "Không tìm thấy bộ thẻ" }, { status: 404 });
+    const only = deck ? await store.deckWordIds(deck.id) : undefined;
     const [cards, summary] = await Promise.all([
-      store.dueCards(userId, now, 200, stats.newRemaining),
+      store.dueCards(userId, now, 200, stats.newRemaining, only),
       dueSummary(userId, settings, now, stats),
     ]);
     const words = new Map(
@@ -24,7 +29,7 @@ export async function GET(req: NextRequest) {
     const items = cards
       .filter((c) => words.has(c.word_id))
       .map((card) => ({ card, word: words.get(card.word_id)!, intervals: previewIntervals(card, now) }));
-    return NextResponse.json({ items, summary });
+    return NextResponse.json({ items, summary, deck: deck ? { id: deck.id, name: deck.name } : null });
   } catch (e) {
     return jsonError(e);
   }

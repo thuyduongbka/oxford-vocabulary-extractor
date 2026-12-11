@@ -29,8 +29,14 @@ export async function POST(req: NextRequest) {
         reused: true,
       });
     }
-    const analysis = await analyzePhrase(await store.getSettings(userId), p, context?.slice(0, 1000));
-    return NextResponse.json({ analysis, sharedId: shared?.id ?? null, inNotebook, reused: false });
+    const [settings, decks] = await Promise.all([store.getSettings(userId), store.listDecks(userId)]);
+    const { analysis, suggestedDecks } = await analyzePhrase(
+      settings,
+      p,
+      context?.slice(0, 1000),
+      decks.map((d) => d.name),
+    );
+    return NextResponse.json({ analysis, suggestedDecks, sharedId: shared?.id ?? null, inNotebook, reused: false });
   } catch (e) {
     return jsonError(e, 502);
   }

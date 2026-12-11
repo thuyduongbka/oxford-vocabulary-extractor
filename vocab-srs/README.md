@@ -36,6 +36,14 @@ Khi chạy trên máy mà chưa cấu hình gì, dữ liệu lưu ở `.data/db-
 - **Chia sẻ từ:** mở một từ rồi bấm **↗ Chia sẻ**. Người nhận mở link và bấm **+ Thêm vào sổ**, bản phân tích không bị lưu lại lần nữa.
 - Khi không còn ai giữ một cụm từ trong sổ, bản phân tích của nó tự bị xoá.
 
+## Bộ thẻ
+
+- Tab **Từ của tôi → Bộ thẻ**: tạo, đổi tên, xoá bộ. Một từ có thể nằm trong nhiều bộ. Xoá bộ không xoá từ.
+- Khi thêm từ, AI gợi ý bộ phù hợp (đánh dấu ✨, tick sẵn). Gợi ý không tốn thêm lượt AI vì đi chung lần phân tích.
+- **Ôn theo bộ:** nút **Ôn bộ này** chỉ đưa ra thẻ đến hạn của bộ đó.
+- **Chia sẻ bộ:** mở bộ rồi bấm **↗ Chia sẻ**. Người nhận bấm **+ Thêm cả bộ vào sổ của tôi** để có một bộ cùng tên với các từ đó.
+- Sổ từ lọc được theo bộ, theo cấp CEFR (B2…) và theo loại từ (idiom, phrasal verb…).
+
 ## Đưa lên mạng để dùng trên điện thoại (miễn phí)
 
 ### 1. Supabase (cơ sở dữ liệu)

@@ -40,17 +40,24 @@ export default function ReviewPage() {
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   // opened from a notification: start with that card
-  const firstCard = useSearchParams().get("card");
+  const params = useSearchParams();
+  const firstCard = params.get("card");
+  // ?deck=<id>: review only that deck
+  const deckId = params.get("deck");
+  const [deck, setDeck] = useState<{ id: string; name: string } | null>(null);
 
   const load = useCallback(() => {
-    api<{ items: Item[] }>("/api/review")
+    api<{ items: Item[]; deck: { id: string; name: string } | null }>(
+      deckId ? `/api/review?deck=${encodeURIComponent(deckId)}` : "/api/review",
+    )
       .then((r) => {
         setError("");
+        setDeck(r.deck);
         const i = r.items.findIndex((it) => it.card.id === firstCard);
         setQueue(i > 0 ? [r.items[i], ...r.items.slice(0, i), ...r.items.slice(i + 1)] : r.items);
       })
       .catch((e) => setError(e.message));
-  }, [firstCard]);
+  }, [firstCard, deckId]);
 
   useEffect(load, [load]);
 
@@ -154,6 +161,16 @@ export default function ReviewPage() {
   const item = queue[0];
   return (
     <div className="space-y-4">
+      {deck && (
+        <div className="flex items-center justify-between rounded-xl bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+          <span>
+            Đang ôn bộ <b>{deck.name}</b>
+          </span>
+          <Link href="/review" className="font-medium text-indigo-600">
+            Ôn tất cả
+          </Link>
+        </div>
+      )}
       <div className="flex items-center justify-between text-sm text-slate-500">
         <span>
           Còn <b className="text-slate-900">{queue.length}</b> thẻ

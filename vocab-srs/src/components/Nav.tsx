@@ -12,7 +12,10 @@ const ITEMS = [
 ];
 
 function active(path: string, href: string) {
-  return href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
+  if (href === "/") return path === "/";
+  // decks live under the "Từ của tôi" tab
+  if (href === "/words" && (path === "/decks" || path.startsWith("/decks/"))) return true;
+  return path === href || path.startsWith(href + "/");
 }
 
 export function TopNav() {

@@ -34,3 +34,26 @@ export async function wordPreview(id: string): Promise<WordPreview | null> {
     example_vi: a.examples[0]?.vi ?? "",
   };
 }
+
+export interface DeckPreview {
+  name: string;
+  count: number;
+  /** a few headwords with their meanings, for the preview image */
+  sample: { headword: string; meaning_vi: string }[];
+}
+
+/** Preview of a shared deck: its name and a few shared analyses (never the owner's notes). */
+export async function deckPreview(id: string): Promise<DeckPreview | null> {
+  "use cache";
+  cacheLife("hours");
+  const store = db();
+  const deck = await store.getDeck(id);
+  if (!deck) return null;
+  const ids = await store.deckWordIds(deck.id);
+  const words = await store.getSharedWords(ids.slice(0, 4));
+  return {
+    name: deck.name,
+    count: ids.length,
+    sample: words.map((w) => ({ headword: w.analysis.headword, meaning_vi: w.analysis.meaning_vi })),
+  };
+}

@@ -5,6 +5,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_SETTINGS,
   type CardRow,
+  type Deck,
+  type DeckWordRow,
   type ReviewLogRow,
   type Settings,
   type SharedWord,
@@ -22,6 +24,11 @@ export interface PushSub {
 export class EmailTakenError extends Error {
   constructor() {
     super("Email này đã có tài khoản. Hãy đăng nhập.");
+  }
+}
+export class DeckNameTakenError extends Error {
+  constructor() {
+    super("Đã có bộ thẻ trùng tên.");
   }
 }
 export class AlreadySavedError extends Error {
@@ -43,6 +50,7 @@ export interface Store {
   saveSettings(userId: string, s: Settings): Promise<void>;
 
   getSharedWord(wordId: string): Promise<SharedWord | null>;
+  getSharedWords(wordIds: string[]): Promise<SharedWord[]>;
   findSharedByPhrase(phrase: string): Promise<SharedWord | null>;
   /** Inserts the analysis, or returns the existing one when the phrase is already stored. */
   insertSharedWord(w: SharedWord): Promise<SharedWord>;
@@ -51,18 +59,34 @@ export interface Store {
   getWord(userId: string, wordId: string): Promise<Word | null>;
   getWords(userId: string, wordIds: string[]): Promise<Word[]>;
   addToNotebook(row: UserWordRow, cards: CardRow[]): Promise<void>;
+  /** Adds many at once; callers pass only words not yet in the notebook. */
+  addManyToNotebook(rows: UserWordRow[], cards: CardRow[]): Promise<void>;
   /** Removes the phrase from the user's notebook; the shared analysis goes when nobody keeps it. */
   removeFromNotebook(userId: string, wordId: string): Promise<void>;
 
   listCardsForWord(userId: string, wordId: string): Promise<CardRow[]>;
   getCard(userId: string, id: string): Promise<CardRow | null>;
-  /** Cards due at `now`. `newLimit` caps how many New (state 0) cards are returned. */
-  dueCards(userId: string, now: Date, reviewLimit: number, newLimit: number): Promise<CardRow[]>;
-  countDue(userId: string, now: Date): Promise<{ review: number; new: number }>;
+  /** Cards due at `now`, optionally only for some words. `newLimit` caps New (state 0) cards. */
+  dueCards(userId: string, now: Date, reviewLimit: number, newLimit: number, wordIds?: string[]): Promise<CardRow[]>;
+  countDue(userId: string, now: Date, wordIds?: string[]): Promise<{ review: number; new: number }>;
+  /** word_id of every due card (repeats when a word has several), for per-deck counts. */
+  dueWordIds(userId: string, now: Date): Promise<string[]>;
   updateCard(card: CardRow): Promise<void>;
 
   addReviewLog(log: ReviewLogRow): Promise<void>;
   reviewsSince(userId: string, since: Date): Promise<ReviewLogRow[]>;
+
+  listDecks(userId: string): Promise<Deck[]>;
+  getDeck(id: string): Promise<Deck | null>;
+  /** Creates the deck, or returns the user's existing deck with the same name (case-insensitive). */
+  createDeck(deck: Deck): Promise<Deck>;
+  renameDeck(userId: string, id: string, name: string): Promise<void>;
+  deleteDeck(userId: string, id: string): Promise<void>;
+  /** Every (deck, word) pair in this user's decks. */
+  listDeckWords(userId: string): Promise<DeckWordRow[]>;
+  deckWordIds(deckId: string): Promise<string[]>;
+  addToDeck(rows: DeckWordRow[]): Promise<void>;
+  removeFromDeck(userId: string, deckId: string, wordIds: string[]): Promise<void>;
 
   /** All devices, or only one user's when `userId` is given. */
   listPushSubs(userId?: string): Promise<PushSub[]>;
@@ -147,6 +171,10 @@ class SupabaseStore implements Store {
       await this.sb.from("words").select(SHARED_SELECT).eq("id", wordId).maybeSingle(),
     ) as SharedWord | null;
   }
+  async getSharedWords(wordIds: string[]) {
+    if (wordIds.length === 0) return [];
+    return this.check(await this.sb.from("words").select(SHARED_SELECT).in("id", wordIds)) as SharedWord[];
+  }
   async findSharedByPhrase(phrase: string) {
     return this.check(
       await this.sb.from("words").select(SHARED_SELECT).eq("phrase_key", phraseKey(phrase)).maybeSingle(),
@@ -196,6 +224,15 @@ class SupabaseStore implements Store {
       throw new Error(`Supabase: ${c.error.message}`);
     }
   }
+  async addManyToNotebook(rows: UserWordRow[], cards: CardRow[]) {
+    if (rows.length === 0) return;
+    this.check(await this.sb.from("user_words").insert(rows));
+    const c = await this.sb.from("cards").insert(cards);
+    if (c.error) {
+      await this.sb.from("user_words").delete().in("id", rows.map((r) => r.id));
+      throw new Error(`Supabase: ${c.error.message}`);
+    }
+  }
   async removeFromNotebook(userId: string, wordId: string) {
     // review_logs go with their cards (on delete cascade)
     this.check(await this.sb.from("cards").delete().eq("user_id", userId).eq("word_id", wordId));
@@ -216,25 +253,36 @@ class SupabaseStore implements Store {
       await this.sb.from("cards").select("*").eq("user_id", userId).eq("id", id).maybeSingle(),
     ) as CardRow | null;
   }
-  async dueCards(userId: string, now: Date, reviewLimit: number, newLimit: number) {
+  /** cards query scoped to a user, due by `iso`, and optionally to some words */
+  private dueQuery(select: string, userId: string, iso: string, wordIds?: string[], head = false) {
+    let q = this.sb.from("cards").select(select, head ? { count: "exact", head: true } : undefined)
+      .eq("user_id", userId).lte("due", iso);
+    if (wordIds) q = q.in("word_id", wordIds);
+    return q;
+  }
+  async dueCards(userId: string, now: Date, reviewLimit: number, newLimit: number, wordIds?: string[]) {
+    if (wordIds?.length === 0) return [];
     const iso = now.toISOString();
     const [reviews, fresh] = await Promise.all([
-      this.sb.from("cards").select("*").eq("user_id", userId).neq("state", 0).lte("due", iso)
-        .order("due", { ascending: true }).limit(reviewLimit),
+      this.dueQuery("*", userId, iso, wordIds).neq("state", 0).order("due", { ascending: true }).limit(reviewLimit),
       newLimit > 0
-        ? this.sb.from("cards").select("*").eq("user_id", userId).eq("state", 0).lte("due", iso)
-            .order("due", { ascending: true }).limit(newLimit)
+        ? this.dueQuery("*", userId, iso, wordIds).eq("state", 0).order("due", { ascending: true }).limit(newLimit)
         : Promise.resolve({ data: [], error: null }),
     ]);
-    return [...(this.check(reviews) as CardRow[]), ...(this.check(fresh) as CardRow[])];
+    return [...(this.check(reviews) as unknown as CardRow[]), ...(this.check(fresh) as unknown as CardRow[])];
   }
-  async countDue(userId: string, now: Date) {
+  async dueWordIds(userId: string, now: Date) {
+    const rows = this.check(await this.dueQuery("word_id", userId, now.toISOString())) as unknown as {
+      word_id: string;
+    }[];
+    return rows.map((r) => r.word_id);
+  }
+  async countDue(userId: string, now: Date, wordIds?: string[]) {
+    if (wordIds?.length === 0) return { review: 0, new: 0 };
     const iso = now.toISOString();
     const [r, n] = await Promise.all([
-      this.sb.from("cards").select("id", { count: "exact", head: true }).eq("user_id", userId).neq("state", 0)
-        .lte("due", iso),
-      this.sb.from("cards").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("state", 0)
-        .lte("due", iso),
+      this.dueQuery("id", userId, iso, wordIds, true).neq("state", 0),
+      this.dueQuery("id", userId, iso, wordIds, true).eq("state", 0),
     ]);
     if (r.error) throw new Error(r.error.message);
     if (n.error) throw new Error(n.error.message);
@@ -257,6 +305,53 @@ class SupabaseStore implements Store {
     ) as ReviewLogRow[];
   }
 
+  async listDecks(userId: string) {
+    return this.check(
+      await this.sb.from("decks").select("*").eq("user_id", userId).order("name", { ascending: true }),
+    ) as Deck[];
+  }
+  async getDeck(id: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    return this.check(await this.sb.from("decks").select("*").eq("id", id).maybeSingle()) as Deck | null;
+  }
+  async createDeck(deck: Deck) {
+    const res = await this.sb.from("decks").insert(deck);
+    if (res.error?.code === "23505") {
+      const existing = (await this.listDecks(deck.user_id)).find(
+        (d) => d.name.toLowerCase() === deck.name.toLowerCase(),
+      );
+      if (existing) return existing;
+    }
+    this.check(res);
+    return deck;
+  }
+  async renameDeck(userId: string, id: string, name: string) {
+    const res = await this.sb.from("decks").update({ name }).eq("id", id).eq("user_id", userId);
+    if (res.error?.code === "23505") throw new DeckNameTakenError();
+    this.check(res);
+  }
+  async deleteDeck(userId: string, id: string) {
+    this.check(await this.sb.from("decks").delete().eq("id", id).eq("user_id", userId));
+  }
+  async listDeckWords(userId: string) {
+    return this.check(await this.sb.from("deck_words").select("*").eq("user_id", userId)) as DeckWordRow[];
+  }
+  async deckWordIds(deckId: string) {
+    const rows = this.check(
+      await this.sb.from("deck_words").select("word_id").eq("deck_id", deckId).order("created_at", { ascending: false }),
+    ) as { word_id: string }[];
+    return rows.map((r) => r.word_id);
+  }
+  async addToDeck(rows: DeckWordRow[]) {
+    if (rows.length === 0) return;
+    this.check(await this.sb.from("deck_words").upsert(rows, { onConflict: "deck_id,word_id", ignoreDuplicates: true }));
+  }
+  async removeFromDeck(userId: string, deckId: string, wordIds: string[]) {
+    this.check(
+      await this.sb.from("deck_words").delete().eq("user_id", userId).eq("deck_id", deckId).in("word_id", wordIds),
+    );
+  }
+
   async listPushSubs(userId?: string) {
     let q = this.sb.from("push_subscriptions").select("endpoint,user_id,subscription");
     if (userId) q = q.eq("user_id", userId);
@@ -275,6 +370,8 @@ class SupabaseStore implements Store {
 // ---------------------------------------------------------------------------
 
 interface LocalData {
+  decks?: Deck[];
+  deckWords?: DeckWordRow[];
   users: User[];
   settings: Record<string, Partial<Settings>>;
   shared: SharedWord[];
@@ -338,6 +435,10 @@ class LocalStore implements Store {
   async getSharedWord(wordId: string) {
     return (await this.read()).shared.find((w) => w.id === wordId) ?? null;
   }
+  async getSharedWords(wordIds: string[]) {
+    const set = new Set(wordIds);
+    return (await this.read()).shared.filter((w) => set.has(w.id));
+  }
   async findSharedByPhrase(phrase: string) {
     const k = phraseKey(phrase);
     return (await this.read()).shared.find((w) => phraseKey(w.phrase) === k) ?? null;
@@ -377,8 +478,15 @@ class LocalStore implements Store {
       d.cards.push(...cards);
     });
   }
+  async addManyToNotebook(rows: UserWordRow[], cards: CardRow[]) {
+    await this.mutate((d) => {
+      d.userWords.push(...rows);
+      d.cards.push(...cards);
+    });
+  }
   async removeFromNotebook(userId: string, wordId: string) {
     await this.mutate((d) => {
+      d.deckWords = (d.deckWords ?? []).filter((r) => !(r.user_id === userId && r.word_id === wordId));
       const mine = (c: CardRow) => c.user_id === userId && c.word_id === wordId;
       const cardIds = new Set(d.cards.filter(mine).map((c) => c.id));
       d.cards = d.cards.filter((c) => !mine(c));
@@ -394,19 +502,25 @@ class LocalStore implements Store {
   async getCard(userId: string, id: string) {
     return (await this.read()).cards.find((c) => c.user_id === userId && c.id === id) ?? null;
   }
-  async dueCards(userId: string, now: Date, reviewLimit: number, newLimit: number) {
+  private async dueLocal(userId: string, now: Date, wordIds?: string[]) {
     const iso = now.toISOString();
-    const due = (await this.read()).cards
-      .filter((c) => c.user_id === userId && c.due <= iso)
+    const only = wordIds ? new Set(wordIds) : null;
+    return (await this.read()).cards
+      .filter((c) => c.user_id === userId && c.due <= iso && (!only || only.has(c.word_id)))
       .sort((a, b) => a.due.localeCompare(b.due));
+  }
+  async dueCards(userId: string, now: Date, reviewLimit: number, newLimit: number, wordIds?: string[]) {
+    const due = await this.dueLocal(userId, now, wordIds);
     return [
       ...due.filter((c) => c.state !== 0).slice(0, reviewLimit),
       ...due.filter((c) => c.state === 0).slice(0, Math.max(0, newLimit)),
     ];
   }
-  async countDue(userId: string, now: Date) {
-    const iso = now.toISOString();
-    const due = (await this.read()).cards.filter((c) => c.user_id === userId && c.due <= iso);
+  async dueWordIds(userId: string, now: Date) {
+    return (await this.dueLocal(userId, now)).map((c) => c.word_id);
+  }
+  async countDue(userId: string, now: Date, wordIds?: string[]) {
+    const due = await this.dueLocal(userId, now, wordIds);
     return { review: due.filter((c) => c.state !== 0).length, new: due.filter((c) => c.state === 0).length };
   }
   async updateCard(card: CardRow) {
@@ -422,6 +536,67 @@ class LocalStore implements Store {
   async reviewsSince(userId: string, since: Date) {
     const iso = since.toISOString();
     return (await this.read()).logs.filter((l) => l.user_id === userId && l.reviewed_at >= iso);
+  }
+
+  async listDecks(userId: string) {
+    return ((await this.read()).decks ?? [])
+      .filter((x) => x.user_id === userId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async getDeck(id: string) {
+    return ((await this.read()).decks ?? []).find((x) => x.id === id) ?? null;
+  }
+  async createDeck(deck: Deck) {
+    return this.mutate((d) => {
+      d.decks ??= [];
+      const existing = d.decks.find(
+        (x) => x.user_id === deck.user_id && x.name.toLowerCase() === deck.name.toLowerCase(),
+      );
+      if (existing) return existing;
+      d.decks.push(deck);
+      return deck;
+    });
+  }
+  async renameDeck(userId: string, id: string, name: string) {
+    await this.mutate((d) => {
+      const decks = d.decks ?? [];
+      if (decks.some((x) => x.user_id === userId && x.id !== id && x.name.toLowerCase() === name.toLowerCase())) {
+        throw new DeckNameTakenError();
+      }
+      const deck = decks.find((x) => x.id === id && x.user_id === userId);
+      if (deck) deck.name = name;
+    });
+  }
+  async deleteDeck(userId: string, id: string) {
+    await this.mutate((d) => {
+      d.decks = (d.decks ?? []).filter((x) => !(x.id === id && x.user_id === userId));
+      d.deckWords = (d.deckWords ?? []).filter((r) => r.deck_id !== id);
+    });
+  }
+  async listDeckWords(userId: string) {
+    return ((await this.read()).deckWords ?? []).filter((r) => r.user_id === userId);
+  }
+  async deckWordIds(deckId: string) {
+    return ((await this.read()).deckWords ?? [])
+      .filter((r) => r.deck_id === deckId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((r) => r.word_id);
+  }
+  async addToDeck(rows: DeckWordRow[]) {
+    await this.mutate((d) => {
+      d.deckWords ??= [];
+      for (const r of rows) {
+        if (!d.deckWords.some((x) => x.deck_id === r.deck_id && x.word_id === r.word_id)) d.deckWords.push(r);
+      }
+    });
+  }
+  async removeFromDeck(userId: string, deckId: string, wordIds: string[]) {
+    const set = new Set(wordIds);
+    await this.mutate((d) => {
+      d.deckWords = (d.deckWords ?? []).filter(
+        (r) => !(r.user_id === userId && r.deck_id === deckId && set.has(r.word_id)),
+      );
+    });
   }
 
   async listPushSubs(userId?: string) {

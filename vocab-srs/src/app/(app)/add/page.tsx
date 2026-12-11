@@ -4,10 +4,17 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { AnalysisView } from "@/components/AnalysisView";
+import { DeckPicker, type DeckOption } from "@/components/DeckPicker";
 import { api } from "@/lib/client";
 import type { Analysis } from "@/lib/types";
 
-type AnalyzeResp = { analysis: Analysis; sharedId: string | null; inNotebook: boolean; reused: boolean };
+type AnalyzeResp = {
+  analysis: Analysis;
+  sharedId: string | null;
+  inNotebook: boolean;
+  reused: boolean;
+  suggestedDecks?: string[];
+};
 
 export default function AddPage() {
   return (
@@ -25,6 +32,9 @@ function AddForm() {
   const [source, setSource] = useState(params.get("url") ?? "");
   const [showMore, setShowMore] = useState(Boolean(params.get("context") || params.get("url")));
   const [result, setResult] = useState<AnalyzeResp | null>(null);
+  const [decks, setDecks] = useState<DeckOption[]>([]);
+  const [deckIds, setDeckIds] = useState<string[]>([]);
+  const [newDecks, setNewDecks] = useState<string[]>([]);
   const analysis = result?.analysis ?? null;
   const [busy, setBusy] = useState<"" | "analyze" | "save">("");
   const [error, setError] = useState("");
@@ -36,7 +46,18 @@ function AddForm() {
     setError("");
     setResult(null);
     try {
-      setResult(await api<AnalyzeResp>("/api/analyze", { body: { phrase, context, force } }));
+      const r = await api<AnalyzeResp>("/api/analyze", { body: { phrase, context, force } });
+      setResult(r);
+      // pre-select the decks the AI suggested (new names are created on save)
+      const sug = r.suggestedDecks ?? [];
+      if (sug.length) {
+        const known = decks.filter((d) => sug.some((n) => n.toLowerCase() === d.name.toLowerCase()));
+        setDeckIds((ids) => [...new Set([...ids, ...known.map((d) => d.id)])]);
+        setNewDecks((ns) => [
+          ...ns,
+          ...sug.filter((n) => !known.some((d) => d.name.toLowerCase() === n.toLowerCase()) && !ns.includes(n)),
+        ]);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -57,8 +78,12 @@ function AddForm() {
           analysis: result.reused ? undefined : result.analysis,
           context,
           source_url: source,
+          deckIds,
+          newDecks,
         },
       });
+      setNewDecks([]);
+      api<{ decks: DeckOption[] }>("/api/decks").then((r) => setDecks(r.decks)).catch(() => {});
       setPhrase("");
       setContext("");
       setSource("");
@@ -70,6 +95,12 @@ function AddForm() {
       setBusy("");
     }
   }
+
+  useEffect(() => {
+    api<{ decks: DeckOption[] }>("/api/decks")
+      .then((r) => setDecks(r.decks))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!autoRan.current && params.get("q")) {
@@ -175,6 +206,23 @@ function AddForm() {
           <article className="card">
             <AnalysisView a={analysis} context={context} sourceUrl={source} />
           </article>
+          {!result.inNotebook && (
+            <section className="card space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Bộ thẻ {(result.suggestedDecks?.length ?? 0) > 0 && <span className="normal-case">· ✨ AI gợi ý</span>}
+              </h3>
+              <DeckPicker
+                decks={decks}
+                selected={deckIds}
+                newNames={newDecks}
+                suggested={result.suggestedDecks}
+                onChange={(ids, ns) => {
+                  setDeckIds(ids);
+                  setNewDecks(ns);
+                }}
+              />
+            </section>
+          )}
           <div className="sticky bottom-20 z-10 flex gap-2 sm:bottom-4">
             <button className="btn-ghost flex-1" onClick={() => analyze(true)} disabled={busy !== ""}>
               Phân tích lại

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, requireUser } from "@/lib/auth";
 import { AlreadySavedError, db } from "@/lib/db";
+import { addWordsToDecks, resolveDecks } from "@/lib/decks";
 import { newCardsForWord } from "@/lib/srs";
 import { AnalysisSchema, type SharedWord } from "@/lib/types";
 
@@ -8,7 +9,15 @@ export async function GET(req: NextRequest) {
   const userId = requireUser(req);
   if (userId instanceof NextResponse) return userId;
   try {
-    return NextResponse.json({ words: await db().listWords(userId) });
+    const store = db();
+    const [words, decks, links] = await Promise.all([
+      store.listWords(userId),
+      store.listDecks(userId),
+      store.listDeckWords(userId),
+    ]);
+    const deckIdsByWord: Record<string, string[]> = {};
+    for (const l of links) (deckIdsByWord[l.word_id] ??= []).push(l.deck_id);
+    return NextResponse.json({ words, decks, deckIdsByWord });
   } catch (e) {
     return jsonError(e);
   }
@@ -29,6 +38,10 @@ export async function POST(req: NextRequest) {
       sharedId?: string;
       context?: string;
       source_url?: string;
+      /** existing decks to put the word in */
+      deckIds?: string[];
+      /** decks to create first (e.g. an AI suggestion) */
+      newDecks?: string[];
     };
     const store = db();
     const parsed = body.analysis === undefined ? null : AnalysisSchema.safeParse(body.analysis);
@@ -71,6 +84,8 @@ export async function POST(req: NextRequest) {
       },
       newCardsForWord(userId, shared.id, now),
     );
+    const decks = await resolveDecks(userId, body.deckIds, body.newDecks);
+    await addWordsToDecks(userId, decks, [shared.id]);
     return NextResponse.json({ id: shared.id });
   } catch (e) {
     return jsonError(e, e instanceof AlreadySavedError ? 409 : 500);

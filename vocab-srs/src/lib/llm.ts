@@ -4,6 +4,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import * as z from "zod/v4";
 import {
   AnalysisSchema,
+  AnalyzeOutputSchema,
   GradeSchema,
   type Analysis,
   type Grade,
@@ -48,11 +49,16 @@ Rules:
 - If a context sentence is given, explain the meaning in that context in "context_meaning_vi", otherwise use "".
 - The cloze sentence must be NEW (not one of the examples), with exactly one "____" replacing the phrase as it appears inflected in that sentence; "answer" is the exact missing text.
 - The production prompt is an everyday Vietnamese sentence whose natural English translation uses the phrase.
-- Lists may be empty when nothing useful applies. Keep everything concise.`;
+- Lists may be empty when nothing useful applies. Keep everything concise.
+- "suggested_decks": the learner groups words into decks (bộ thẻ) by topic or source. Pick up to 3 of the
+  learner's existing deck names that fit, copied exactly. If none fits, you may suggest ONE new short deck
+  name in Vietnamese for the topic (e.g. "Công việc", "Cảm xúc"). Never suggest a deck that only repeats the
+  word type or CEFR level (the app filters by those already). Use [] when unsure.`;
 
-function analyzeUser(phrase: string, context?: string | null) {
+function analyzeUser(phrase: string, context?: string | null, deckNames: string[] = []) {
   let s = `Word/phrase: "${phrase.trim()}"`;
   if (context?.trim()) s += `\nContext sentence from the video: "${context.trim()}"`;
+  s += `\nLearner's decks: ${JSON.stringify(deckNames.slice(0, 50))}`;
   return s;
 }
 
@@ -229,8 +235,38 @@ async function call<T extends z.ZodType>(settings: Settings, system: string, use
   return callGemini(key, model, system, user, schema);
 }
 
-export function analyzePhrase(settings: Settings, phrase: string, context?: string | null): Promise<Analysis> {
-  return call(settings, ANALYZE_SYSTEM, analyzeUser(phrase, context), AnalysisSchema);
+export async function analyzePhrase(
+  settings: Settings,
+  phrase: string,
+  context?: string | null,
+  deckNames: string[] = [],
+): Promise<{ analysis: Analysis; suggestedDecks: string[] }> {
+  const { suggested_decks, ...rest } = await call(
+    settings,
+    ANALYZE_SYSTEM,
+    analyzeUser(phrase, context, deckNames),
+    AnalyzeOutputSchema,
+  );
+  return { analysis: AnalysisSchema.parse(rest), suggestedDecks: cleanSuggestions(suggested_decks, deckNames) };
+}
+
+/** Existing names exactly as the user wrote them, plus at most one short new name. */
+function cleanSuggestions(raw: string[], deckNames: string[]): string[] {
+  const byLower = new Map(deckNames.map((n) => [n.toLowerCase(), n]));
+  const out: string[] = [];
+  let newOnes = 0;
+  for (const s of raw) {
+    const name = s.trim();
+    if (!name || name.length > 40) continue;
+    const existing = byLower.get(name.toLowerCase());
+    if (existing) {
+      if (!out.includes(existing)) out.push(existing);
+    } else if (newOnes === 0) {
+      out.push(name);
+      newOnes++;
+    }
+  }
+  return out.slice(0, 4);
 }
 
 export function gradeAnswer(

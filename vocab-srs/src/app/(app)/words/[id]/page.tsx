@@ -3,6 +3,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AnalysisView } from "@/components/AnalysisView";
+import { DeckPicker, type DeckOption } from "@/components/DeckPicker";
 import { api } from "@/lib/client";
 import type { CardRow, Word } from "@/lib/types";
 
@@ -18,7 +19,7 @@ function dueText(iso: string) {
   return h >= 1 ? `sau ${h} giờ` : `sau ${Math.max(1, Math.round(ms / 60_000))} phút`;
 }
 
-type Resp = { word: Word; cards: CardRow[]; inNotebook: boolean };
+type Resp = { word: Word; cards: CardRow[]; inNotebook: boolean; decks?: DeckOption[]; deckIds?: string[] };
 
 export default function WordDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -43,6 +44,20 @@ export default function WordDetailPage() {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function setDecks(deckIds: string[], newDecks: string[]) {
+    // optimistic for ticks; new names need the server to create them
+    setData((d) => (d ? { ...d, deckIds } : d));
+    try {
+      const r = await api<{ deckIds: string[]; decks: DeckOption[] }>(`/api/words/${id}`, {
+        method: "PATCH",
+        body: { deckIds, newDecks },
+      });
+      setData((d) => (d ? { ...d, deckIds: r.deckIds, decks: r.decks } : d));
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
 
@@ -100,6 +115,13 @@ export default function WordDetailPage() {
       <article className="card">
         <AnalysisView a={word.analysis} context={word.context} sourceUrl={word.source_url} />
       </article>
+
+      {inNotebook && (
+        <section className="card space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bộ thẻ</h3>
+          <DeckPicker decks={data.decks ?? []} selected={data.deckIds ?? []} newNames={[]} onChange={setDecks} />
+        </section>
+      )}
 
       {inNotebook && (
         <section className="card space-y-2">

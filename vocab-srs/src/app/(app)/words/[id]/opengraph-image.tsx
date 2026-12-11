@@ -1,22 +1,10 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { clip, ogFonts } from "@/lib/og-fonts";
 import { wordPreview } from "@/lib/share";
 
 export const alt = "Thẻ từ vựng";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
-
-// Be Vietnam Pro (SIL OFL): the default font has no Vietnamese diacritics
-const fontDir = join(process.cwd(), "assets/fonts");
-const [bold, regular] = await Promise.all([
-  readFile(join(fontDir, "BeVietnamPro-Bold.ttf")),
-  readFile(join(fontDir, "BeVietnamPro-Regular.ttf")),
-]);
-
-function clip(s: string, n: number) {
-  return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
-}
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -110,10 +98,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     ),
     {
       ...size,
-      fonts: [
-        { name: "BeVietnamPro", data: bold, weight: 700, style: "normal" },
-        { name: "BeVietnamPro", data: regular, weight: 400, style: "normal" },
-      ],
+      fonts: ogFonts,
     },
   );
 }

@@ -44,6 +44,14 @@ export const AnalysisSchema = z.object({
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
 
+/** What the AI returns: the analysis plus deck suggestions, which are per user and never stored with it. */
+export const AnalyzeOutputSchema = AnalysisSchema.extend({
+  suggested_decks: z
+    .array(z.string())
+    .describe("Names of the user's decks this phrase fits (copied exactly), plus at most one new deck name")
+    .default([]),
+});
+
 export const GradeSchema = z.object({
   verdict: z.enum(["correct", "almost", "incorrect"]),
   feedback_vi: z.string().describe("Short feedback in Vietnamese: what is right / wrong"),
@@ -89,6 +97,21 @@ export interface Word {
   analysis: Analysis;
   context: string | null;
   source_url: string | null;
+  created_at: string;
+}
+
+/** Bộ thẻ: a named group of words in one user's notebook. */
+export interface Deck {
+  id: string;
+  user_id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface DeckWordRow {
+  deck_id: string;
+  user_id: string;
+  word_id: string;
   created_at: string;
 }
 
