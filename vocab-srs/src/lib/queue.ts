@@ -14,9 +14,14 @@ export async function todayStats(settings: Settings, now = new Date()) {
   };
 }
 
+type TodayStats = Awaited<ReturnType<typeof todayStats>>;
+
 /** Number of cards the learner should study right now (reviews + allowed new cards). */
-export async function dueSummary(settings: Settings, now = new Date()) {
-  const [count, stats] = await Promise.all([db().countDue(now), todayStats(settings, now)]);
+export async function dueSummary(settings: Settings, now = new Date(), knownStats?: TodayStats) {
+  const [count, stats] = await Promise.all([
+    db().countDue(now),
+    knownStats ?? todayStats(settings, now),
+  ]);
   const newAvailable = Math.min(count.new, stats.newRemaining);
   return { review: count.review, new: newAvailable, total: count.review + newAvailable, ...stats };
 }

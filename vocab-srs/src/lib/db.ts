@@ -21,6 +21,7 @@ export interface Store {
 
   listWords(): Promise<Word[]>;
   getWord(id: string): Promise<Word | null>;
+  getWords(ids: string[]): Promise<Word[]>;
   findWordByPhrase(phrase: string): Promise<Word | null>;
   insertWord(word: Word, cards: CardRow[]): Promise<void>;
   deleteWord(id: string): Promise<void>;
@@ -79,6 +80,10 @@ class SupabaseStore implements Store {
   async getWord(id: string) {
     return this.check(await this.sb.from("words").select("*").eq("id", id).maybeSingle()) as Word | null;
   }
+  async getWords(ids: string[]) {
+    if (ids.length === 0) return [];
+    return this.check(await this.sb.from("words").select("*").in("id", ids)) as Word[];
+  }
   async findWordByPhrase(phrase: string) {
     const rows = this.check(
       await this.sb.from("words").select("*").ilike("phrase", phrase.trim()).limit(1),
@@ -105,22 +110,22 @@ class SupabaseStore implements Store {
   }
   async dueCards(now: Date, reviewLimit: number, newLimit: number) {
     const iso = now.toISOString();
-    const reviews = this.check(
-      await this.sb.from("cards").select("*").neq("state", 0).lte("due", iso)
+    const [reviews, fresh] = await Promise.all([
+      this.sb.from("cards").select("*").neq("state", 0).lte("due", iso)
         .order("due", { ascending: true }).limit(reviewLimit),
-    ) as CardRow[];
-    const fresh = newLimit > 0
-      ? (this.check(
-          await this.sb.from("cards").select("*").eq("state", 0).lte("due", iso)
-            .order("due", { ascending: true }).limit(newLimit),
-        ) as CardRow[])
-      : [];
-    return [...reviews, ...fresh];
+      newLimit > 0
+        ? this.sb.from("cards").select("*").eq("state", 0).lte("due", iso)
+            .order("due", { ascending: true }).limit(newLimit)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    return [...(this.check(reviews) as CardRow[]), ...(this.check(fresh) as CardRow[])];
   }
   async countDue(now: Date) {
     const iso = now.toISOString();
-    const r = await this.sb.from("cards").select("id", { count: "exact", head: true }).neq("state", 0).lte("due", iso);
-    const n = await this.sb.from("cards").select("id", { count: "exact", head: true }).eq("state", 0).lte("due", iso);
+    const [r, n] = await Promise.all([
+      this.sb.from("cards").select("id", { count: "exact", head: true }).neq("state", 0).lte("due", iso),
+      this.sb.from("cards").select("id", { count: "exact", head: true }).eq("state", 0).lte("due", iso),
+    ]);
     if (r.error) throw new Error(r.error.message);
     if (n.error) throw new Error(n.error.message);
     return { review: r.count ?? 0, new: n.count ?? 0 };
@@ -202,6 +207,10 @@ class LocalStore implements Store {
   }
   async getWord(id: string) {
     return (await this.read()).words.find((w) => w.id === id) ?? null;
+  }
+  async getWords(ids: string[]) {
+    const set = new Set(ids);
+    return (await this.read()).words.filter((w) => set.has(w.id));
   }
   async findWordByPhrase(phrase: string) {
     const p = phrase.trim().toLowerCase();

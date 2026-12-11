@@ -15,19 +15,16 @@ export async function GET(req: NextRequest) {
     const settings = await store.getSettings();
     const now = new Date();
     const stats = await todayStats(settings, now);
-    const cards = await store.dueCards(now, 200, stats.newRemaining);
-    const wordIds = [...new Set(cards.map((c) => c.word_id))];
-    const words = new Map<string, Word>();
-    await Promise.all(
-      wordIds.map(async (id) => {
-        const w = await store.getWord(id);
-        if (w) words.set(id, w);
-      }),
-    );
+    const [cards, summary] = await Promise.all([
+      store.dueCards(now, 200, stats.newRemaining),
+      dueSummary(settings, now, stats),
+    ]);
+    const wordList = await store.getWords([...new Set(cards.map((c) => c.word_id))]);
+    const words = new Map<string, Word>(wordList.map((w) => [w.id, w]));
     const items = cards
       .filter((c) => words.has(c.word_id))
       .map((card) => ({ card, word: words.get(card.word_id)!, intervals: previewIntervals(card, now) }));
-    return NextResponse.json({ items, summary: await dueSummary(settings, now) });
+    return NextResponse.json({ items, summary });
   } catch (e) {
     return jsonError(e);
   }
