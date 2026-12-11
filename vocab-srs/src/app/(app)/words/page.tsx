@@ -65,10 +65,6 @@ export default function WordsPage() {
   }, [words, data, q, deck, type, cefr]);
 
   const filtering = Boolean(deck || type || cefr || q.trim());
-  const chip = (on: boolean) =>
-    `shrink-0 rounded-full px-3 py-1 text-sm font-medium ring-1 ${
-      on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-600 ring-slate-200"
-    }`;
 
   return (
     <div className="space-y-4">
@@ -81,49 +77,51 @@ export default function WordsPage() {
       <input className="input" placeholder="Tìm theo tiếng Anh hoặc tiếng Việt…" value={q} onChange={(e) => setQ(e.target.value)} />
 
       {data && data.words.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
+        <div className="grid grid-cols-3 gap-2">
+          <select
+            className={`select min-w-0 ${deck ? "select-on" : ""}`}
+            value={deck}
+            onChange={(e) => setDeck(e.target.value)}
+            aria-label="Lọc theo bộ thẻ"
+          >
+            <option value="">Bộ thẻ</option>
+            {data.decks.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+            <option value={NO_DECK}>Chưa vào bộ nào</option>
+          </select>
+          {levels.length > 0 && (
             <select
-              className={`select max-w-full ${deck ? "select-on" : ""}`}
-              value={deck}
-              onChange={(e) => setDeck(e.target.value)}
-              aria-label="Lọc theo bộ thẻ"
+              className={`select min-w-0 ${cefr ? "select-on" : ""}`}
+              value={cefr}
+              onChange={(e) => setCefr(e.target.value)}
+              aria-label="Lọc theo cấp độ"
             >
-              <option value="">Tất cả bộ thẻ</option>
-              {data.decks.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
+              <option value="">Cấp độ</option>
+              {levels.map((l) => (
+                <option key={l} value={l}>
+                  {l}
                 </option>
               ))}
-              <option value={NO_DECK}>Chưa vào bộ nào</option>
             </select>
-            {filtering && (
-              <button
-                className="text-sm font-medium text-indigo-600"
-                onClick={() => {
-                  setDeck("");
-                  setType("");
-                  setCefr("");
-                  setQ("");
-                }}
-              >
-                Bỏ lọc
-              </button>
-            )}
-          </div>
-          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
-            {levels.map((l) => (
-              <button key={l} className={chip(cefr === l)} onClick={() => setCefr(cefr === l ? "" : l)}>
-                {l}
-              </button>
-            ))}
-            {levels.length > 0 && types.length > 0 && <span className="mx-1 w-px shrink-0 bg-slate-200" />}
-            {types.map(([key, label]) => (
-              <button key={key} className={chip(type === key)} onClick={() => setType(type === key ? "" : key)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          )}
+          {types.length > 0 && (
+            <select
+              className={`select min-w-0 ${type ? "select-on" : ""}`}
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+              aria-label="Lọc theo loại từ"
+            >
+              <option value="">Loại từ</option>
+              {types.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       )}
 
@@ -132,6 +130,19 @@ export default function WordsPage() {
       {words && (
         <p className="text-sm text-slate-500">
           {filtering ? `${filtered.length} / ${words.length} từ` : `${words.length} từ`}
+          {filtering && (
+            <button
+              className="ml-3 font-medium text-indigo-600"
+              onClick={() => {
+                setDeck("");
+                setType("");
+                setCefr("");
+                setQ("");
+              }}
+            >
+              Bỏ lọc
+            </button>
+          )}
         </p>
       )}
       {words && filtered.length === 0 && (
