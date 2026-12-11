@@ -38,8 +38,8 @@ Khi chạy trên máy mà chưa cấu hình gì, dữ liệu lưu ở `.data/db-
 ### Nâng cấp database cũ (bản 1 người dùng) lên nhiều người dùng
 1. Vào Supabase **SQL Editor**, chạy file [`supabase/migrate-multiuser.sql`](supabase/migrate-multiuser.sql). App cũ vẫn chạy bình thường sau bước này.
 2. Deploy bản mới, mở app và **tạo tài khoản** cho bạn.
-3. Quay lại SQL Editor, chạy `select claim_legacy_data('email-cua-ban@...');` để gắn toàn bộ từ, lịch ôn và cài đặt cũ vào tài khoản đó.
-4. Biến `APP_PASSWORD` trên Vercel không còn dùng nữa, có thể xoá.
+3. Vào **Cài đặt → Nhận dữ liệu cũ**, nhập mật khẩu cũ (`APP_PASSWORD`) để gắn toàn bộ từ, lịch ôn và cài đặt cũ vào tài khoản đó. Cách khác: chạy `select claim_legacy_data('email-cua-ban@...');` trong SQL Editor.
+4. Nhận xong thì xoá biến `APP_PASSWORD` trên Vercel (chỉ còn dùng cho bước 3).
 
 ## Đưa lên mạng để dùng trên điện thoại (miễn phí)
 

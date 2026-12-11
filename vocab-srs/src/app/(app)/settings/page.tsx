@@ -54,6 +54,7 @@ export default function SettingsPage() {
           bấm “Lấy API key ở đâu?” để tạo.
         </p>
       )}
+      <LegacyClaim />
       <AISettings data={data} onSaved={onSaved} />
       <NotificationSettings data={data} onSaved={onSaved} />
       <StudySettings data={data} onSaved={onSaved} />
@@ -80,6 +81,58 @@ export default function SettingsPage() {
           </button>
       </section>
     </div>
+  );
+}
+
+/** Shown only while data from the single-user version has no owner yet. */
+function LegacyClaim() {
+  const [available, setAvailable] = useState(false);
+  const [password, setPassword] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<{ available: boolean }>("/api/legacy")
+      .then((r) => setAvailable(r.available))
+      .catch(() => {});
+  }, []);
+
+  if (!available) return null;
+
+  async function claim(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await api<{ words: number }>("/api/legacy", { body: { password } });
+      setMsg(`✓ Đã chuyển ${r.words} từ cùng lịch ôn và cài đặt cũ vào tài khoản này. Đang tải lại…`);
+      setTimeout(() => location.reload(), 1500);
+    } catch (err) {
+      setMsg((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={claim} className="card space-y-3 ring-2 ring-amber-300">
+      <h2 className="font-semibold">Nhận dữ liệu cũ</h2>
+      <p className="text-sm text-slate-600">
+        Có sổ từ từ bản cũ (trước khi có tài khoản) chưa thuộc về ai. Nhập mật khẩu cũ của app (APP_PASSWORD) để chuyển
+        toàn bộ vào tài khoản này.
+      </p>
+      <input
+        type="password"
+        className="input"
+        placeholder="Mật khẩu cũ"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        autoComplete="off"
+      />
+      {msg && <p className={`text-sm ${msg.startsWith("✓") ? "text-emerald-700" : "text-red-600"}`}>{msg}</p>}
+      <button className="btn-primary w-full" disabled={busy || !password}>
+        {busy ? "…" : "Nhận dữ liệu cũ"}
+      </button>
+    </form>
   );
 }
 

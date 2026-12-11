@@ -3,6 +3,7 @@
 -- Safe to run more than once, and the old app keeps working until the new version is deployed.
 --
 -- After deploying the new app and creating your account, attach your old words to it:
+-- either Settings → "Nhận dữ liệu cũ" in the app (asks for the old APP_PASSWORD), or here:
 --   select claim_legacy_data('you@example.com');
 
 create table if not exists users (
@@ -43,16 +44,14 @@ create table if not exists user_settings (
   data jsonb not null default '{}'::jsonb
 );
 
--- Gives everything saved before accounts existed to one account.
-create or replace function claim_legacy_data(owner_email text) returns text
+-- Gives everything saved before accounts existed to one account. Returns how many words.
+create or replace function claim_legacy_data_for_user(uid uuid) returns int
 language plpgsql as $$
 declare
-  uid uuid;
   n int;
 begin
-  select id into uid from users where email = lower(btrim(owner_email));
-  if uid is null then
-    raise exception 'No account with email %. Create it in the app first.', owner_email;
+  if not exists (select 1 from users where id = uid) then
+    raise exception 'No account %', uid;
   end if;
 
   insert into user_words (id, user_id, word_id, context, source_url, context_meaning_vi, created_at)
@@ -74,10 +73,26 @@ begin
     on conflict (user_id) do nothing;
   end if;
 
-  return format('Attached %s words to %s', n, owner_email);
+  return n;
 end $$;
--- only you, from the SQL editor, may run it (not the public API)
+
+create or replace function claim_legacy_data(owner_email text) returns text
+language plpgsql as $$
+declare
+  uid uuid;
+begin
+  select id into uid from users where email = lower(btrim(owner_email));
+  if uid is null then
+    raise exception 'No account with email %. Create it in the app first.', owner_email;
+  end if;
+  return format('Attached %s words to %s', claim_legacy_data_for_user(uid), owner_email);
+end $$;
+
+-- Never callable with the public key. The server (service_role) may call the by-id version,
+-- and only after checking the old APP_PASSWORD.
 revoke execute on function claim_legacy_data(text) from public, anon, authenticated, service_role;
+revoke execute on function claim_legacy_data_for_user(uuid) from public, anon, authenticated;
+grant execute on function claim_legacy_data_for_user(uuid) to service_role;
 
 grant usage on schema public to service_role;
 grant select, insert, update, delete on all tables in schema public to service_role;
