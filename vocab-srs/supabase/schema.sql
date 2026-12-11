@@ -1,5 +1,4 @@
--- New installs: run once in Supabase: Dashboard → SQL Editor → New query → paste → Run.
--- (Upgrading a database created by the single-user version? Run migrate-multiuser.sql instead.)
+-- Run once in Supabase: Dashboard → SQL Editor → New query → paste → Run.
 
 create table if not exists users (
   id uuid primary key,
@@ -22,7 +21,7 @@ create unique index if not exists words_phrase_key_idx on words (phrase_key);
 -- Each user's notebook: a reference to the shared analysis plus the user's own notes.
 create table if not exists user_words (
   id uuid primary key,
-  user_id uuid references users(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
   word_id uuid not null references words(id) on delete cascade,
   context text,
   source_url text,
@@ -34,7 +33,7 @@ create index if not exists user_words_word_idx on user_words (word_id);
 
 create table if not exists cards (
   id uuid primary key,
-  user_id uuid references users(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
   word_id uuid not null references words(id) on delete cascade,
   kind text not null check (kind in ('recognition', 'cloze', 'production')),
   fsrs jsonb not null,
@@ -47,7 +46,7 @@ create index if not exists cards_word_idx on cards (word_id);
 
 create table if not exists review_logs (
   id bigint generated always as identity primary key,
-  user_id uuid references users(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
   card_id uuid not null references cards(id) on delete cascade,
   rating smallint not null,
   prev_state smallint not null,
@@ -62,7 +61,7 @@ create table if not exists user_settings (
 
 create table if not exists push_subscriptions (
   endpoint text primary key,
-  user_id uuid references users(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
   subscription jsonb not null,
   created_at timestamptz not null default now()
 );

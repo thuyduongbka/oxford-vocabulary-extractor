@@ -68,11 +68,6 @@ export interface Store {
   listPushSubs(userId?: string): Promise<PushSub[]>;
   addPushSub(sub: PushSub): Promise<void>;
   removePushSub(endpoint: string): Promise<void>;
-
-  /** Data saved by the single-user version, before accounts existed, that no account owns yet. */
-  hasLegacyData(): Promise<boolean>;
-  /** Gives all of it to this user; returns how many words. */
-  claimLegacyData(userId: string): Promise<number>;
 }
 
 function mergeSettings(data: Partial<Settings> | null | undefined): Settings {
@@ -268,14 +263,6 @@ class SupabaseStore implements Store {
   async removePushSub(endpoint: string) {
     this.check(await this.sb.from("push_subscriptions").delete().eq("endpoint", endpoint));
   }
-
-  async hasLegacyData() {
-    const r = await this.sb.from("cards").select("id", { count: "exact", head: true }).is("user_id", null);
-    return !r.error && (r.count ?? 0) > 0;
-  }
-  async claimLegacyData(userId: string) {
-    return this.check(await this.sb.rpc("claim_legacy_data_for_user", { uid: userId })) as number;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -444,14 +431,6 @@ class LocalStore implements Store {
   }
   async removePushSub(endpoint: string) {
     await this.mutate((d) => { d.push = d.push.filter((p) => p.endpoint !== endpoint); });
-  }
-
-  // the local file format never had ownerless data
-  async hasLegacyData() {
-    return false;
-  }
-  async claimLegacyData() {
-    return 0;
   }
 }
 

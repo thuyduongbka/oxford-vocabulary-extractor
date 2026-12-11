@@ -35,12 +35,6 @@ Khi chạy trên máy mà chưa cấu hình gì, dữ liệu lưu ở `.data/db-
 - **Chia sẻ từ:** mở một từ rồi bấm **↗ Chia sẻ**. Người nhận mở link và bấm **+ Thêm vào sổ**, bản phân tích không bị lưu lại lần nữa.
 - Khi không còn ai giữ một cụm từ trong sổ, bản phân tích của nó tự bị xoá.
 
-### Nâng cấp database cũ (bản 1 người dùng) lên nhiều người dùng
-1. Vào Supabase **SQL Editor**, chạy file [`supabase/migrate-multiuser.sql`](supabase/migrate-multiuser.sql). App cũ vẫn chạy bình thường sau bước này.
-2. Deploy bản mới, mở app và **tạo tài khoản** cho bạn.
-3. Vào **Cài đặt → Nhận dữ liệu cũ**, nhập mật khẩu cũ (`APP_PASSWORD`) để gắn toàn bộ từ, lịch ôn và cài đặt cũ vào tài khoản đó. Cách khác: chạy `select claim_legacy_data('email-cua-ban@...');` trong SQL Editor.
-4. Nhận xong thì xoá biến `APP_PASSWORD` trên Vercel (chỉ còn dùng cho bước 3).
-
 ## Đưa lên mạng để dùng trên điện thoại (miễn phí)
 
 ### 1. Supabase (cơ sở dữ liệu)

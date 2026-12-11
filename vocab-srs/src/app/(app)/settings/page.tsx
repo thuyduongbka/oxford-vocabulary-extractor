@@ -54,7 +54,6 @@ export default function SettingsPage() {
           bấm “Lấy API key ở đâu?” để tạo.
         </p>
       )}
-      <LegacyClaim />
       <AISettings data={data} onSaved={onSaved} />
       <NotificationSettings data={data} onSaved={onSaved} />
       <StudySettings data={data} onSaved={onSaved} />
@@ -81,58 +80,6 @@ export default function SettingsPage() {
           </button>
       </section>
     </div>
-  );
-}
-
-/** Shown only while data from the single-user version has no owner yet. */
-function LegacyClaim() {
-  const [available, setAvailable] = useState(false);
-  const [password, setPassword] = useState("");
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    api<{ available: boolean }>("/api/legacy")
-      .then((r) => setAvailable(r.available))
-      .catch(() => {});
-  }, []);
-
-  if (!available) return null;
-
-  async function claim(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setMsg("");
-    try {
-      const r = await api<{ words: number }>("/api/legacy", { body: { password } });
-      setMsg(`✓ Đã chuyển ${r.words} từ cùng lịch ôn và cài đặt cũ vào tài khoản này. Đang tải lại…`);
-      setTimeout(() => location.reload(), 1500);
-    } catch (err) {
-      setMsg((err as Error).message);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={claim} className="card space-y-3 ring-2 ring-amber-300">
-      <h2 className="font-semibold">Nhận dữ liệu cũ</h2>
-      <p className="text-sm text-slate-600">
-        Có sổ từ từ bản cũ (trước khi có tài khoản) chưa thuộc về ai. Nhập mật khẩu cũ của app (APP_PASSWORD) để chuyển
-        toàn bộ vào tài khoản này.
-      </p>
-      <input
-        type="password"
-        className="input"
-        placeholder="Mật khẩu cũ"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        autoComplete="off"
-      />
-      {msg && <p className={`text-sm ${msg.startsWith("✓") ? "text-emerald-700" : "text-red-600"}`}>{msg}</p>}
-      <button className="btn-primary w-full" disabled={busy || !password}>
-        {busy ? "…" : "Nhận dữ liệu cũ"}
-      </button>
-    </form>
   );
 }
 
@@ -286,6 +233,26 @@ function detectPushSupport(): "ok" | "ios-install" | "no" {
   return ios && !standalone ? "ios-install" : "no";
 }
 
+/** The service worker registration, registering it first if needed; fails instead of waiting forever. */
+async function getRegistration(): Promise<ServiceWorkerRegistration> {
+  if (!(await navigator.serviceWorker.getRegistration("/"))) {
+    await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+  }
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Service worker chưa sẵn sàng. Tải lại trang rồi thử lại.")), 10_000),
+    ),
+  ]);
+}
+
+function sameKey(s: PushSubscription, key: Uint8Array) {
+  const k = s.options.applicationServerKey;
+  if (!k) return true;
+  const a = new Uint8Array(k);
+  return a.length === key.length && a.every((v, i) => v === key[i]);
+}
+
 function urlBase64ToUint8Array(base64: string) {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
   const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
@@ -301,7 +268,17 @@ function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp
 
   useEffect(() => {
     if (support !== "ok") return;
-    navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then(setSub);
+    getRegistration()
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((s) => {
+        setSub(s);
+        // The browser may still hold a subscription the server no longer knows (other account,
+        // database reset): send it again so "Đang bật" really means the server can reach us.
+        if (s && Notification.permission === "granted") {
+          api("/api/push", { body: { subscription: s.toJSON() } }).catch(() => {});
+        }
+      })
+      .catch(() => {});
   }, [support]);
 
   async function enable() {
@@ -309,14 +286,20 @@ function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp
     setMsg(null);
     try {
       const perm = await Notification.requestPermission();
-      if (perm !== "granted") throw new Error("Bạn chưa cho phép thông báo. Hãy bật lại trong cài đặt trình duyệt.");
-      const reg = await navigator.serviceWorker.ready;
-      const s =
-        (await reg.pushManager.getSubscription()) ??
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(data.env.vapidPublicKey),
-        }));
+      if (perm !== "granted") {
+        throw new Error(
+          "Thông báo đang bị chặn. Trên Android: giữ biểu tượng app → Thông tin ứng dụng → Thông báo → bật, rồi thử lại.",
+        );
+      }
+      const reg = await getRegistration();
+      const key = urlBase64ToUint8Array(data.env.vapidPublicKey);
+      let s = await reg.pushManager.getSubscription();
+      if (s && !sameKey(s, key)) {
+        // made with an older server key: the push service would reject every message
+        await s.unsubscribe();
+        s = null;
+      }
+      s ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
       await api("/api/push", { body: { subscription: s.toJSON() } });
       setSub(s);
       setMsg({ ok: true, text: "Đã bật thông báo cho thiết bị này." });
@@ -346,8 +329,17 @@ function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api<{ sent: number }>("/api/push", { method: "PUT" });
-      setMsg({ ok: r.sent > 0, text: r.sent > 0 ? `Đã gửi tới ${r.sent} thiết bị.` : "Chưa có thiết bị nào đăng ký." });
+      const r = await api<{ sent: number; errors: string[] }>("/api/push", { method: "PUT" });
+      if (r.sent > 0) {
+        setMsg({
+          ok: true,
+          text: `Đã gửi tới ${r.sent} thiết bị. Nếu sau vài giây không thấy gì: kiểm tra Thông báo của app trong cài đặt Android, và tắt chế độ Không làm phiền.`,
+        });
+      } else if (r.errors.length > 0) {
+        setMsg({ ok: false, text: `Gửi thất bại (${r.errors[0]}). Bấm Tắt rồi Bật lại thông báo.` });
+      } else {
+        setMsg({ ok: false, text: "Server chưa có thiết bị nào của bạn. Bấm Tắt rồi Bật lại thông báo." });
+      }
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     } finally {

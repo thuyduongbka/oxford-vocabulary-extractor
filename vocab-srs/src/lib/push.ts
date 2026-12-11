@@ -28,28 +28,39 @@ export interface PushPayload {
 }
 
 /** Sends to the given devices. Subscriptions that the browser has revoked are removed. */
-export async function sendToSubs(subs: PushSub[], payload: PushPayload): Promise<{ sent: number; removed: number }> {
+export interface SendResult {
+  sent: number;
+  removed: number;
+  /** push-service rejections other than "subscription gone", e.g. 403 when VAPID keys don't match */
+  errors: string[];
+}
+
+export async function sendToSubs(subs: PushSub[], payload: PushPayload): Promise<SendResult> {
   setup();
   const store = db();
   let sent = 0;
   let removed = 0;
+  const errors: string[] = [];
   await Promise.all(
     subs.map(async (s) => {
       try {
         await webpush.sendNotification(s.subscription as webpush.PushSubscription, JSON.stringify(payload), {
           TTL: 60 * 60 * 6,
+          // without this, Android in battery-saving (Doze) mode may hold the message for hours
+          urgency: "high",
         });
         sent++;
       } catch (e) {
-        const code = (e as { statusCode?: number }).statusCode;
+        const { statusCode: code, body } = e as { statusCode?: number; body?: string };
         if (code === 404 || code === 410) {
           await store.removePushSub(s.endpoint);
           removed++;
         } else {
           console.error("push failed", code, e);
+          errors.push(`${code ?? "?"} ${String(body ?? (e as Error).message ?? "").slice(0, 120)}`.trim());
         }
       }
     }),
   );
-  return { sent, removed };
+  return { sent, removed, errors };
 }
