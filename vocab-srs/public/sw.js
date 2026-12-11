@@ -46,10 +46,12 @@ function openApp(path) {
 /** Replace the question with its answer; offer Nhớ/Quên when it belongs to a due card. */
 function reveal(n) {
   const d = n.data || {};
+  // same tag + renotify:false replaces the question in place without another sound; not "silent",
+  // because Android collapses silent notifications and hides their buttons
   return show(d.reveal.title, {
     body: d.reveal.body,
     tag: n.tag,
-    silent: true,
+    renotify: false,
     actions: d.cardId
       ? [
           { action: "good", title: "Nhớ ✓" },
@@ -88,12 +90,14 @@ async function rate(n, rating) {
 self.addEventListener("notificationclick", (event) => {
   const n = event.notification;
   const d = n.data || {};
-  n.close();
   let work;
   if (event.action === "good") work = rate(n, 3);
   else if (event.action === "again") work = rate(n, 1);
-  // "Xem đáp án", or a tap on a question that hasn't been flipped yet
+  // "Xem đáp án", or a tap on a question that hasn't been flipped yet: replaced in place, not closed
   else if (d.reveal && !d.revealed && event.action !== "open") work = reveal(n);
-  else work = openApp(d.url);
+  else {
+    n.close();
+    work = openApp(d.url);
+  }
   event.waitUntil(work);
 });

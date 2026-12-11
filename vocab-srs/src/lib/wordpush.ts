@@ -48,7 +48,8 @@ function quizPayload(w: Word, kind: "recognition" | "cloze" | "reverse", card?: 
   const base = {
     url: card ? `/review?card=${card.id}` : `/words/${w.id}`,
     tag: TAG,
-    silent: true,
+    // Android collapses silent notifications into its "Silent" section, which hides the buttons
+    silent: false,
     actions: [{ action: "reveal", title: "Xem đáp án" }],
     cardId: card?.id,
   };
@@ -83,7 +84,7 @@ function challengePayload(w: Word, card?: CardRow): PushPayload {
     body: `${w.analysis.production.prompt_vi}\n(gợi ý: dùng “${w.analysis.headword}”)`,
     url: card ? `/review?card=${card.id}` : `/words/${w.id}`,
     tag: TAG,
-    silent: true,
+    silent: false,
     actions: [{ action: "open", title: "Trả lời" }],
   };
 }

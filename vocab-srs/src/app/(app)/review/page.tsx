@@ -33,8 +33,12 @@ function norm(s: string) {
 
 export default function ReviewPage() {
   const [queue, setQueue] = useState<Item[] | null>(null);
+  // answered cards in short-term learning: they rejoin the queue when due (FSRS learning steps)
+  const [waiting, setWaiting] = useState<Item[]>([]);
   const [doneCount, setDoneCount] = useState(0);
+  const [toast, setToast] = useState("");
   const [error, setError] = useState("");
+  const [now, setNow] = useState(() => Date.now());
   // opened from a notification: start with that card
   const firstCard = useSearchParams().get("card");
 
@@ -50,29 +54,84 @@ export default function ReviewPage() {
 
   useEffect(load, [load]);
 
+  // move waiting cards back into the queue once they are due
+  useEffect(() => {
+    if (waiting.length === 0) return;
+    const t = setInterval(() => {
+      const t0 = Date.now();
+      setNow(t0);
+      const ready = waiting.filter((it) => new Date(it.card.due).getTime() <= t0);
+      if (ready.length) {
+        setWaiting((w) => w.filter((it) => !ready.includes(it)));
+        setQueue((q) => [...(q ?? []), ...ready]);
+      }
+    }, 5000);
+    return () => clearInterval(t);
+  }, [waiting]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
   async function answer(item: Item, rating: number) {
     // Optimistic: move on immediately, sync in the background.
     setQueue((q) => (q ? q.slice(1) : q));
     setDoneCount((n) => n + 1);
+    setToast(`“${item.word.analysis.headword}” gặp lại sau ${item.intervals[rating]}`);
     try {
       const r = await api<{ card: CardRow; intervals: Record<number, string> }>("/api/review", {
         body: { cardId: item.card.id, rating },
       });
-      // Cards in short-term learning (due within 20 min) come back later in this session.
+      // Cards in short-term learning (due within 20 min) come back later in this session, once due.
       const dueIn = new Date(r.card.due).getTime() - Date.now();
       if (dueIn < 20 * 60_000) {
-        setQueue((q) => (q ? [...q, { ...item, card: r.card, intervals: r.intervals }] : q));
+        setNow(Date.now());
+        setWaiting((w) => [...w, { ...item, card: r.card, intervals: r.intervals }]);
       }
     } catch (e) {
       setError(`Chưa lưu được kết quả: ${(e as Error).message}`);
     }
   }
 
+  function reviewWaitingNow() {
+    setQueue((q) => [...(q ?? []), ...waiting]);
+    setWaiting([]);
+  }
+
+  const toastEl = toast && (
+    <p className="fixed inset-x-0 bottom-24 z-30 mx-auto w-fit max-w-[90%] rounded-full bg-slate-900/90 px-4 py-2 text-center text-sm text-white shadow-lg sm:bottom-6">
+      ↻ {toast}
+    </p>
+  );
+
   if (error && !queue) {
     return <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>;
   }
   if (!queue) {
     return <div className="card h-64 animate-pulse" />;
+  }
+  if (queue.length === 0 && waiting.length > 0) {
+    const next = Math.min(...waiting.map((it) => new Date(it.card.due).getTime()));
+    const sec = Math.max(0, Math.ceil((next - now) / 1000));
+    return (
+      <div className="card space-y-3 text-center">
+        {toastEl}
+        <p className="text-5xl">⏳</p>
+        <p className="text-lg font-semibold">
+          {waiting.length} thẻ đang chờ quay lại
+        </p>
+        <p className="text-slate-500">
+          Thẻ mới học sẽ được hỏi lại sau ít phút để nhớ chắc hơn. Thẻ tiếp theo quay lại sau khoảng{" "}
+          <b className="text-slate-900">{sec >= 60 ? `${Math.ceil(sec / 60)} phút` : `${sec} giây`}</b>; trang này tự
+          hiện thẻ khi đến lúc.
+        </p>
+        <button className="btn-ghost" onClick={reviewWaitingNow}>
+          Ôn luôn bây giờ
+        </button>
+      </div>
+    );
   }
   if (queue.length === 0) {
     return (
@@ -97,11 +156,13 @@ export default function ReviewPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between text-sm text-slate-500">
         <span>
-          Còn <b className="text-slate-900">{queue.length}</b> thẻ · đã ôn {doneCount}
+          Còn <b className="text-slate-900">{queue.length}</b> thẻ
+          {waiting.length > 0 && ` · ${waiting.length} chờ quay lại`} · đã ôn {doneCount}
         </span>
         <span className="rounded-full bg-slate-200/70 px-2.5 py-0.5 text-xs font-medium text-slate-600">{KIND_LABEL[item.card.kind]}</span>
       </div>
       {error && <p className="rounded-xl bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
+      {toastEl}
       <ReviewCard key={`${item.card.id}-${doneCount}`} item={item} onAnswer={(r) => answer(item, r)} />
     </div>
   );

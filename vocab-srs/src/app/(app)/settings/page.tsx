@@ -465,14 +465,23 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
     }
   }
 
-  async function test() {
+  async function test(style: WordStyle) {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api<{ sent: number; errors: string[] }>("/api/push", { method: "PUT", body: { kind: "word" } });
+      const r = await api<{ sent: number; errors: string[] }>("/api/push", {
+        method: "PUT",
+        body: { kind: "word", style },
+      });
       setMsg(
         r.sent > 0
-          ? { ok: true, text: "Đã gửi 1 thẻ. Thông báo này không rung, kéo thanh thông báo xuống để xem." }
+          ? {
+              ok: true,
+              text:
+                style === "info"
+                  ? "Đã gửi. Thẻ này im lặng, kéo thanh thông báo xuống để xem."
+                  : "Đã gửi. Không thấy nút? Kéo thông báo xuống (hoặc bấm mũi tên ⌄ trên thông báo) để mở rộng.",
+            }
           : { ok: false, text: r.errors[0] ? `Gửi thất bại (${r.errors[0]})` : "Hãy bật thông báo ở mục trên trước." },
       );
     } catch (e) {
@@ -488,8 +497,9 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
       <div>
         <h2 className="font-semibold">Từ vựng định kỳ</h2>
         <p className="text-sm text-slate-500">
-          Cứ vài giờ hiện 1 thẻ trên thanh thông báo, không rung, không kêu; thẻ mới thay chỗ thẻ cũ. Ưu tiên thẻ đang đến
-          hạn ôn: bấm “Xem đáp án” rồi “Nhớ ✓ / Quên ✗” là được tính như ôn trong app.
+          Cứ vài giờ hiện 1 thẻ trên thanh thông báo; thẻ mới thay chỗ thẻ cũ. Ưu tiên thẻ đang đến hạn ôn: bấm “Xem đáp
+          án” rồi “Nhớ ✓ / Quên ✗” là được tính như ôn trong app. Thẻ “Từ” im lặng; thẻ có nút báo như thông báo thường để
+          Android không thu gọn mất nút.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -548,9 +558,14 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
           })}
         </div>
       )}
-      <button className="btn-ghost text-sm" onClick={test} disabled={busy}>
-        Gửi thử 1 thẻ
-      </button>
+      <div className="flex flex-wrap items-center gap-1.5 text-sm">
+        <span className="text-slate-500">Gửi thử:</span>
+        {WORD_STYLES.map((st) => (
+          <button key={st.id} className="btn-ghost px-3 py-1.5 text-sm" onClick={() => test(st.id)} disabled={busy}>
+            {st.id === "info" ? "Từ" : st.id === "quiz" ? "Đố" : "Tự viết"}
+          </button>
+        ))}
+      </div>
       {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
     </section>
   );
