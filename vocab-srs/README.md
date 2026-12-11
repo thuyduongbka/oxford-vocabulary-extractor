@@ -48,8 +48,8 @@ Khi chạy trên máy mà chưa cấu hình gì, dữ liệu lưu ở `.data/db-
 
 ### 1. Supabase (cơ sở dữ liệu)
 1. Tạo project tại https://supabase.com.
-2. Vào **SQL Editor → New query**, dán nội dung file [`supabase/schema.sql`](supabase/schema.sql) rồi bấm **Run**.
-3. Lấy **Project URL** (Project Settings → Data API) và **Secret key** `sb_secret_…` (Project Settings → API Keys).
+2. Lấy **Project URL** (Project Settings → Data API) và **Secret key** `sb_secret_…` (Project Settings → API Keys).
+3. Bấm **Connect** ở đầu trang, chọn **Session pooler** và copy chuỗi kết nối, thay `[YOUR-PASSWORD]` bằng mật khẩu database. Chuỗi này dùng làm `DATABASE_URL`. Không cần tạo bảng bằng tay: bảng được tạo lúc deploy (xem *Thay đổi database*).
 
 ### 2. Khoá cho thông báo đẩy (chạy 1 lần)
 ```bash
@@ -69,6 +69,7 @@ npx web-push generate-vapid-keys
 | `VAPID_PRIVATE_KEY` | Private Key ở bước 2 |
 | `VAPID_SUBJECT` | `mailto:email-cua-ban@...` |
 | `CRON_SECRET` | một chuỗi ngẫu nhiên dài |
+| `DATABASE_URL` | chuỗi Session pooler ở bước 1 (chỉ cần cho môi trường **Production**) |
 
 4. Bấm **Deploy**. Mỗi người tự dán API key AI trong trang Cài đặt của app.
 
@@ -92,6 +93,15 @@ npx web-push generate-vapid-keys
 | Claude | `claude-opus-5-5` (chất lượng tốt nhất), `claude-haiku-5-5` (rẻ, nhanh) | key ở console.anthropic.com |
 | Gemini | `gemini-3.5-flash` | có gói miễn phí, key ở aistudio.google.com |
 | ChatGPT | bấm "Kiểm tra key" để xem danh sách | key ở platform.openai.com |
+
+## Thay đổi database
+
+Mỗi thay đổi là một file SQL đánh số trong [`supabase/migrations/`](supabase/migrations/), ví dụ `0003_ten_thay_doi.sql`. Không sửa file đã chạy rồi, chỉ thêm file mới.
+
+- Khi deploy **Production**, Vercel chạy `npm run build` = [`scripts/migrate.mjs`](scripts/migrate.mjs) rồi mới build. Script chỉ chạy những file chưa có trong bảng `schema_migrations`, mỗi file trong một transaction.
+- Migration lỗi thì deploy dừng, bản cũ vẫn chạy. Sửa file rồi push lại.
+- Bản preview không đụng vào database.
+- Chạy tay từ máy: đặt `DATABASE_URL` rồi `npm run migrate`.
 
 ## Cấu trúc code
 - `src/lib/llm.ts`: gọi Claude, OpenAI hoặc Gemini, prompt phân tích và chấm câu
