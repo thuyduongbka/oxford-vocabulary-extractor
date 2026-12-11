@@ -10,6 +10,13 @@ Mỗi cụm từ sinh ra 3 thẻ:
 | Điền chỗ trống | sau 1 ngày | gõ phần còn thiếu trong một câu mới |
 | Dịch sang Anh | sau 3 ngày | dịch một câu tiếng Việt, AI chấm và chỉ ra lỗi |
 
+## Link quản lý
+
+- App: https://www.bookquiz.org
+- Supabase (database): https://supabase.com/dashboard/project/qziguvdffshxqxkqpgla
+- Cloudflare DNS (domain bookquiz.org): https://dash.cloudflare.com/308a05da65c333366b2a49a6ddf1e4da/bookquiz.org/dns/records
+- Vercel (deploy, biến môi trường): https://vercel.com/thuyduongbkas-projects/oxford-vocabulary-extractor
+
 ## Chạy thử trên máy
 
 ```bash
