@@ -25,6 +25,9 @@ export interface PushPayload {
   title: string;
   body: string;
   url?: string;
+  /** notifications with the same tag replace each other */
+  tag?: string;
+  silent?: boolean;
 }
 
 /** Sends to the given devices. Subscriptions that the browser has revoked are removed. */

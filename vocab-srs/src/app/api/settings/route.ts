@@ -4,6 +4,7 @@ import { db, usingSupabase } from "@/lib/db";
 import { envKey } from "@/lib/llm";
 import { pushConfigured } from "@/lib/push";
 import { formatTime, parseTime } from "@/lib/time";
+import { WORD_INTERVALS } from "@/lib/options";
 import type { Provider, PublicSettings, Settings } from "@/lib/types";
 
 const PROVIDERS: Provider[] = ["anthropic", "openai", "gemini"];
@@ -45,6 +46,9 @@ interface SettingsPatch {
   newPerDay?: number;
   notifyTimes?: string[];
   timezone?: string;
+  wordEveryHours?: number;
+  wordFrom?: string;
+  wordTo?: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -68,6 +72,11 @@ export async function POST(req: NextRequest) {
       const mins = patch.notifyTimes.map((t) => parseTime(String(t))).filter((m): m is number => m !== null);
       s.notifyTimes = [...new Set(mins)].sort((a, b) => a - b).slice(0, 24).map(formatTime);
     }
+    if (typeof patch.wordEveryHours === "number" && WORD_INTERVALS.includes(patch.wordEveryHours)) {
+      s.wordEveryHours = patch.wordEveryHours;
+    }
+    if (typeof patch.wordFrom === "string" && parseTime(patch.wordFrom) !== null) s.wordFrom = patch.wordFrom;
+    if (typeof patch.wordTo === "string" && parseTime(patch.wordTo) !== null) s.wordTo = patch.wordTo;
     if (typeof patch.timezone === "string" && patch.timezone.trim()) {
       try {
         new Intl.DateTimeFormat("en-US", { timeZone: patch.timezone.trim() });

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { sendToSubs } from "@/lib/push";
+import { pickWord, rememberWord, wordPayload } from "@/lib/wordpush";
 
 /** POST { subscription }: save this device for notifications. */
 export async function POST(req: NextRequest) {
@@ -32,12 +33,22 @@ export async function DELETE(req: NextRequest) {
   }
 }
 
-/** PUT: send a test notification to every device of this user. */
+/** PUT { kind?: "word" }: send a test notification (or one notebook word) to every device of this user. */
 export async function PUT(req: NextRequest) {
   const userId = requireUser(req);
   if (userId instanceof NextResponse) return userId;
   try {
-    const r = await sendToSubs(await db().listPushSubs(userId), {
+    const store = db();
+    const { kind } = (await req.json().catch(() => ({}))) as { kind?: string };
+    if (kind === "word") {
+      const settings = await store.getSettings(userId);
+      const word = await pickWord(userId, settings.recentWordIds);
+      if (!word) return NextResponse.json({ error: "Sổ từ đang trống, hãy thêm vài từ trước." }, { status: 400 });
+      const r = await sendToSubs(await store.listPushSubs(userId), wordPayload(word));
+      if (r.sent > 0) await store.saveSettings(userId, { ...settings, recentWordIds: rememberWord(settings, word.id) });
+      return NextResponse.json(r);
+    }
+    const r = await sendToSubs(await store.listPushSubs(userId), {
       title: "Thông báo thử ✅",
       body: "Thông báo đã hoạt động. Bạn sẽ được nhắc ôn từ đúng giờ đã chọn.",
       url: "/review",

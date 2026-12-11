@@ -5,6 +5,8 @@ import { db, type PushSub } from "@/lib/db";
 import { pushConfigured, sendToSubs } from "@/lib/push";
 import { dueSummary } from "@/lib/queue";
 import { localTimeIn, parseTime, TIME_STEP_MIN } from "@/lib/time";
+import type { Settings } from "@/lib/types";
+import { currentWordSlot, pickWord, rememberWord, wordPayload } from "@/lib/wordpush";
 
 export const maxDuration = 60;
 
@@ -20,10 +22,11 @@ function authorized(req: NextRequest) {
 }
 
 /**
- * Called by a scheduler (Vercel Cron daily, or cron-job.org every 15 minutes).
- * For each user with a device registered: sends a reminder when one of their reminder times fell
- * within the last 15 minutes (their time zone) and something is due, once per reminder time.
- * `?force=1` skips the time checks (for testing).
+ * Called by a scheduler (Vercel Cron daily, or cron-job.org every 15 minutes). For each user with a
+ * device registered, in that user's time zone:
+ * - review reminder: when one of their reminder times started in the last 15 minutes and cards are due;
+ * - word of the moment: a silent notification with one notebook word every N hours in their window.
+ * Each is sent once per slot. `?force=1` sends a review reminder now (for testing).
  */
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -41,25 +44,47 @@ export async function GET(req: NextRequest) {
       [...byUser].map(async ([userId, subs]) => {
         const settings = await store.getSettings(userId);
         const now = localTimeIn(settings.timezone);
+        const out: string[] = [];
+        let changed: Partial<Settings> = {};
+
+        // review reminder
         const time = settings.notifyTimes.find((t) => {
           const m = parseTime(t);
           return m !== null && now.minutes - m >= 0 && now.minutes - m < TIME_STEP_MIN;
         });
-        if (!force && !time) return "not a reminder time";
         const slot = `${now.date}T${time ?? "force"}`;
-        if (!force && settings.lastNotifiedSlot === slot) return "already sent";
-        const due = await dueSummary(userId, settings);
-        if (due.total === 0) return "nothing due";
-        const parts = [];
-        if (due.review) parts.push(`${due.review} thẻ cần ôn`);
-        if (due.new) parts.push(`${due.new} thẻ mới`);
-        const r = await sendToSubs(subs, {
-          title: "Đến giờ ôn từ vựng 📚",
-          body: `Bạn có ${parts.join(" và ")}. Chỉ mất vài phút thôi!`,
-          url: "/review",
-        });
-        if (r.sent > 0) await store.saveSettings(userId, { ...settings, lastNotifiedSlot: slot });
-        return `sent ${r.sent}`;
+        if ((force || time) && (force || settings.lastNotifiedSlot !== slot)) {
+          const due = await dueSummary(userId, settings);
+          if (due.total > 0) {
+            const parts = [];
+            if (due.review) parts.push(`${due.review} thẻ cần ôn`);
+            if (due.new) parts.push(`${due.new} thẻ mới`);
+            const r = await sendToSubs(subs, {
+              title: "Đến giờ ôn từ vựng 📚",
+              body: `Bạn có ${parts.join(" và ")}. Chỉ mất vài phút thôi!`,
+              url: "/review",
+            });
+            if (r.sent > 0) changed = { ...changed, lastNotifiedSlot: slot };
+            out.push(`review sent ${r.sent}`);
+          } else out.push("review: nothing due");
+        }
+
+        // word of the moment
+        const wordTime = currentWordSlot(settings, now.minutes);
+        const wordSlot = `${now.date}T${wordTime}`;
+        if (wordTime && settings.lastWordSlot !== wordSlot) {
+          const word = await pickWord(userId, settings.recentWordIds);
+          if (word) {
+            const r = await sendToSubs(subs, wordPayload(word));
+            if (r.sent > 0) {
+              changed = { ...changed, lastWordSlot: wordSlot, recentWordIds: rememberWord(settings, word.id) };
+            }
+            out.push(`word sent ${r.sent}`);
+          }
+        }
+
+        if (Object.keys(changed).length > 0) await store.saveSettings(userId, { ...settings, ...changed });
+        return out.join(", ") || "nothing now";
       }),
     );
     const tally: Record<string, number> = {};

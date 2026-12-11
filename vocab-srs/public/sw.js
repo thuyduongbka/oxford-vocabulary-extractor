@@ -16,8 +16,9 @@ self.addEventListener("push", (event) => {
       body: data.body || "Có thẻ cần ôn",
       icon: "/icon-192.png",
       badge: "/badge-96.png",
-      tag: "review-reminder",
-      renotify: true,
+      tag: data.tag || "review-reminder",
+      renotify: !data.silent,
+      silent: Boolean(data.silent),
       data: { url: data.url || "/review" },
     }),
   );

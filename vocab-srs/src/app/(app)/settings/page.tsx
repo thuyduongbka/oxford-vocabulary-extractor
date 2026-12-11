@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client";
+import { WORD_INTERVALS } from "@/lib/options";
 import type { Provider, PublicSettings } from "@/lib/types";
 
 interface Env {
@@ -56,6 +57,7 @@ export default function SettingsPage() {
       )}
       <AISettings data={data} onSaved={onSaved} />
       <NotificationSettings data={data} onSaved={onSaved} />
+      <WordPushSettings data={data} onSaved={onSaved} />
       <StudySettings data={data} onSaved={onSaved} />
       <section className="card space-y-2 text-sm text-slate-600">
         <p>
@@ -441,6 +443,93 @@ function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp
         </p>
       </div>
 
+      {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
+    </section>
+  );
+}
+
+const INTERVAL_LABEL: Record<number, string> = { 0: "Tắt" };
+
+/** Silent notifications that show one notebook word every few hours, like a lock-screen widget. */
+function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) => void }) {
+  const s = data.settings;
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save(patch: Partial<Pick<PublicSettings, "wordEveryHours" | "wordFrom" | "wordTo">>) {
+    setMsg(null);
+    try {
+      onSaved(await api<Resp>("/api/settings", { body: patch }));
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    }
+  }
+
+  async function test() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ sent: number; errors: string[] }>("/api/push", { method: "PUT", body: { kind: "word" } });
+      setMsg(
+        r.sent > 0
+          ? { ok: true, text: "Đã gửi 1 từ. Thông báo này không rung, kéo thanh thông báo xuống để xem." }
+          : { ok: false, text: r.errors[0] ? `Gửi thất bại (${r.errors[0]})` : "Hãy bật thông báo ở mục trên trước." },
+      );
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const select = "rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-700";
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="font-semibold">Từ vựng định kỳ</h2>
+        <p className="text-sm text-slate-500">
+          Cứ vài giờ hiện 1 từ trong sổ (nghĩa + ví dụ) trên thanh thông báo, không rung, không kêu. Từ mới thay chỗ từ cũ,
+          lướt qua là nhớ. Chạm vào để mở từ đó.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span>Mỗi</span>
+        <select
+          className={select}
+          value={s.wordEveryHours}
+          onChange={(e) => save({ wordEveryHours: Number(e.target.value) })}
+          aria-label="Bao lâu gửi một từ"
+        >
+          {WORD_INTERVALS.map((h) => (
+            <option key={h} value={h}>
+              {INTERVAL_LABEL[h] ?? `${h} giờ`}
+            </option>
+          ))}
+        </select>
+        {s.wordEveryHours > 0 && (
+          <>
+            <span>từ</span>
+            <select className={select} value={s.wordFrom} onChange={(e) => save({ wordFrom: e.target.value })} aria-label="Bắt đầu">
+              {TIME_OPTIONS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <span>đến</span>
+            <select className={select} value={s.wordTo} onChange={(e) => save({ wordTo: e.target.value })} aria-label="Kết thúc">
+              {TIME_OPTIONS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+      </div>
+      <button className="btn-ghost text-sm" onClick={test} disabled={busy}>
+        Gửi thử 1 từ
+      </button>
       {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
     </section>
   );

@@ -137,6 +137,14 @@ export interface Settings {
   timezone: string;
   /** "2026-12-11T21:30": the last reminder sent, so frequent cron calls never repeat one. */
   lastNotifiedSlot?: string;
+
+  /** Word-of-the-moment notifications: every N hours (0 = off) between wordFrom and wordTo. */
+  wordEveryHours: number;
+  wordFrom: string;
+  wordTo: string;
+  lastWordSlot?: string;
+  /** Recently pushed word ids, newest first, so the same word doesn't come back too soon. */
+  recentWordIds?: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -146,6 +154,9 @@ export const DEFAULT_SETTINGS: Settings = {
   newPerDay: 15,
   notifyTimes: ["08:00", "20:00"],
   timezone: "Asia/Ho_Chi_Minh",
+  wordEveryHours: 0,
+  wordFrom: "08:00",
+  wordTo: "22:00",
 };
 
 /** Settings as sent to the browser: keys are never returned, only whether one is set. */

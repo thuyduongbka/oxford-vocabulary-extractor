@@ -75,6 +75,7 @@ npx web-push generate-vapid-keys
 - Để nhắc đúng các giờ đã chọn: tạo một job miễn phí ở https://cron-job.org, lịch `*/15 * * * *` (mỗi 15 phút), gọi
   `https://www.bookquiz.org/api/cron/notify?key=<CRON_SECRET>`.
   Mỗi lần được gọi, app chỉ gửi cho người nào vừa tới giờ nhắc (trong 15 phút gần nhất) và đang có thẻ cần ôn. Mỗi giờ nhắc chỉ gửi 1 lần.
+- **Từ vựng định kỳ** (Cài đặt): cứ mỗi 1–12 giờ, trong khung giờ bạn chọn, hiện 1 từ trong sổ (nghĩa + ví dụ) trên thanh thông báo. Thông báo không rung, từ mới thay chỗ từ cũ, giống một widget. Cũng chạy nhờ job cron-job.org ở trên.
 
 ## Chọn AI
 
