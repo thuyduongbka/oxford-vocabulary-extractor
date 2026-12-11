@@ -424,7 +424,7 @@ function NotificationSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp
           ))}
           {times.length === 0 && <span className="text-sm text-slate-500">Chưa có giờ nhắc nào.</span>}
           <select
-            className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700"
+            className="select h-8"
             value=""
             onChange={(e) => e.target.value && saveTimes([...times, e.target.value])}
             aria-label="Thêm giờ nhắc"
@@ -491,7 +491,7 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
     }
   }
 
-  const select = "rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-700";
+  const select = "select";
   return (
     <section className="card space-y-3">
       <div>

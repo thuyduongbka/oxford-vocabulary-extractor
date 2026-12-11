@@ -84,7 +84,7 @@ export default function WordsPage() {
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <select
-              className="rounded-full border border-slate-300 bg-white px-3 py-1 text-sm font-medium text-slate-700"
+              className={`select max-w-full ${deck ? "select-on" : ""}`}
               value={deck}
               onChange={(e) => setDeck(e.target.value)}
               aria-label="Lọc theo bộ thẻ"
