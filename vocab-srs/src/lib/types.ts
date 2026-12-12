@@ -176,8 +176,6 @@ export interface Settings {
   wordEveryHours: number;
   wordFrom: string;
   wordTo: string;
-  /** Which kinds of word notification to rotate between. */
-  wordStyles: WordStyle[];
   lastWordSlot?: string;
   /** Recently pushed word ids, newest first, so the same word doesn't come back too soon. */
   recentWordIds?: string[];
@@ -191,11 +189,8 @@ export const DEFAULT_SETTINGS: Settings = {
   wordEveryHours: 0,
   wordFrom: "08:00",
   wordTo: "22:00",
-  wordStyles: ["info", "quiz", "challenge"],
 };
 
-/** info: word + meaning + example; quiz: question, flip, rate remembered/forgot; challenge: write it in English. */
-export type WordStyle = "info" | "quiz" | "challenge";
 
 /** An AI key as sent to the browser: never the key itself, only its last characters. */
 export interface PublicAiKey {

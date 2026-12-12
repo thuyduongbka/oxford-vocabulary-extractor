@@ -4,8 +4,8 @@ import { db, usingSupabase } from "@/lib/db";
 import { envKey, keyHint } from "@/lib/llm";
 import { pushConfigured } from "@/lib/push";
 import { formatTime, parseTime } from "@/lib/time";
-import { WORD_INTERVALS, WORD_STYLES } from "@/lib/options";
-import { MAX_AI_KEYS, PROVIDERS, type AiKey, type Provider, type PublicSettings, type Settings, type WordStyle } from "@/lib/types";
+import { WORD_INTERVALS } from "@/lib/options";
+import { MAX_AI_KEYS, PROVIDERS, type AiKey, type Provider, type PublicSettings, type Settings } from "@/lib/types";
 
 
 function toPublic(s: Settings): PublicSettings {
@@ -69,7 +69,6 @@ interface SettingsPatch {
   wordEveryHours?: number;
   wordFrom?: string;
   wordTo?: string;
-  wordStyles?: string[];
 }
 
 export async function POST(req: NextRequest) {
@@ -95,10 +94,6 @@ export async function POST(req: NextRequest) {
     }
     if (typeof patch.wordFrom === "string" && parseTime(patch.wordFrom) !== null) s.wordFrom = patch.wordFrom;
     if (typeof patch.wordTo === "string" && parseTime(patch.wordTo) !== null) s.wordTo = patch.wordTo;
-    if (Array.isArray(patch.wordStyles)) {
-      const ok = WORD_STYLES.map((x) => x.id as WordStyle).filter((id) => patch.wordStyles!.includes(id));
-      if (ok.length > 0) s.wordStyles = ok;
-    }
     if (typeof patch.timezone === "string" && patch.timezone.trim()) {
       try {
         new Intl.DateTimeFormat("en-US", { timeZone: patch.timezone.trim() });

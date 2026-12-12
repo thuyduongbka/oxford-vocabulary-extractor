@@ -117,9 +117,11 @@ function legacyAiKeys({ provider, keys = {}, models = {} }: LegacyAi): AiKey[] {
 }
 
 function mergeSettings(
-  data: (Partial<Settings> & LegacyAi & { notifyHours?: number[] }) | null | undefined,
+  data: (Partial<Settings> & LegacyAi & { notifyHours?: number[]; wordStyles?: unknown }) | null | undefined,
 ): Settings {
   const { notifyHours, provider, keys, models, ...rest } = data ?? {};
+  // word notifications used to come in quiz and write-it styles too; that choice is gone
+  delete rest.wordStyles;
   return {
     ...DEFAULT_SETTINGS,
     ...rest,

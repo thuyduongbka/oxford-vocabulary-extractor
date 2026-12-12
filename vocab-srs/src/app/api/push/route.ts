@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { sendToSubs } from "@/lib/push";
-import type { WordStyle } from "@/lib/types";
 import { nextWordNotification, rememberWord } from "@/lib/wordpush";
 
 /** POST { subscription }: save this device for notifications. */
@@ -40,11 +39,10 @@ export async function PUT(req: NextRequest) {
   if (userId instanceof NextResponse) return userId;
   try {
     const store = db();
-    const { kind, style } = (await req.json().catch(() => ({}))) as { kind?: string; style?: WordStyle };
+    const { kind } = (await req.json().catch(() => ({}))) as { kind?: string };
     if (kind === "word") {
       const settings = await store.getSettings(userId);
-      const styles: WordStyle[] = style && ["info", "quiz", "challenge"].includes(style) ? [style] : settings.wordStyles;
-      const next = await nextWordNotification(userId, { ...settings, wordStyles: styles });
+      const next = await nextWordNotification(userId, settings);
       if (!next) return NextResponse.json({ error: "Sổ từ đang trống, hãy thêm vài từ trước." }, { status: 400 });
       const r = await sendToSubs(await store.listPushSubs(userId), next.payload);
       if (r.sent > 0) {

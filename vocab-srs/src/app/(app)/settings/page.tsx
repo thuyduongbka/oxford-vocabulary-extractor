@@ -3,8 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client";
-import { WORD_INTERVALS, WORD_STYLES } from "@/lib/options";
-import type { Provider, PublicAiKey, PublicSettings, WordStyle } from "@/lib/types";
+import { WORD_INTERVALS } from "@/lib/options";
+import type { Provider, PublicAiKey, PublicSettings } from "@/lib/types";
 
 interface Env {
   pushConfigured: boolean;
@@ -639,7 +639,7 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function save(patch: Partial<Pick<PublicSettings, "wordEveryHours" | "wordFrom" | "wordTo" | "wordStyles">>) {
+  async function save(patch: Partial<Pick<PublicSettings, "wordEveryHours" | "wordFrom" | "wordTo">>) {
     setMsg(null);
     try {
       onSaved(await api<Resp>("/api/settings", { body: patch }));
@@ -648,23 +648,17 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
     }
   }
 
-  async function test(style: WordStyle) {
+  async function test() {
     setBusy(true);
     setMsg(null);
     try {
       const r = await api<{ sent: number; errors: string[] }>("/api/push", {
         method: "PUT",
-        body: { kind: "word", style },
+        body: { kind: "word" },
       });
       setMsg(
         r.sent > 0
-          ? {
-              ok: true,
-              text:
-                style === "info"
-                  ? "Đã gửi. Thẻ này im lặng, kéo thanh thông báo xuống để xem."
-                  : "Đã gửi. Không thấy nút? Kéo thông báo xuống (hoặc bấm mũi tên ⌄ trên thông báo) để mở rộng.",
-            }
+          ? { ok: true, text: "Đã gửi. Thông báo này im lặng, kéo thanh thông báo xuống để xem." }
           : { ok: false, text: r.errors[0] ? `Gửi thất bại (${r.errors[0]})` : "Hãy bật thông báo ở mục trên trước." },
       );
     } catch (e) {
@@ -680,9 +674,8 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
       <div>
         <h2 className="font-semibold">Từ vựng định kỳ</h2>
         <p className="text-sm text-slate-500">
-          Cứ vài giờ hiện 1 thẻ trên thanh thông báo; thẻ mới thay chỗ thẻ cũ. Ưu tiên thẻ đang đến hạn ôn: bấm “Xem đáp
-          án” rồi “Nhớ ✓ / Quên ✗” là được tính như ôn trong app. Thẻ “Từ” im lặng; thẻ có nút báo như thông báo thường để
-          Android không thu gọn mất nút.
+          Cứ vài giờ hiện 1 từ trong sổ (nghĩa + ví dụ) trên thanh thông báo, im lặng, không rung. Từ mới thay chỗ từ cũ,
+          giống một widget. Bấm vào để mở từ đó.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -720,35 +713,9 @@ function WordPushSettings({ data, onSaved }: { data: Resp; onSaved: (r: Resp) =>
           </>
         )}
       </div>
-      {s.wordEveryHours > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {WORD_STYLES.map((st) => {
-            const on = s.wordStyles.includes(st.id);
-            const next: WordStyle[] = on ? s.wordStyles.filter((x) => x !== st.id) : [...s.wordStyles, st.id];
-            return (
-              <button
-                key={st.id}
-                disabled={on && s.wordStyles.length === 1}
-                onClick={() => save({ wordStyles: next })}
-                className={`rounded-full px-3 py-1.5 text-sm font-medium ring-1 ${
-                  on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-600 ring-slate-200"
-                }`}
-              >
-                {on ? "✓ " : ""}
-                {st.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-1.5 text-sm">
-        <span className="text-slate-500">Gửi thử:</span>
-        {WORD_STYLES.map((st) => (
-          <button key={st.id} className="btn-ghost px-3 py-1.5 text-sm" onClick={() => test(st.id)} disabled={busy}>
-            {st.id === "info" ? "Từ" : st.id === "quiz" ? "Đố" : "Tự viết"}
-          </button>
-        ))}
-      </div>
+      <button className="btn-ghost px-3 py-1.5 text-sm" onClick={test} disabled={busy}>
+        {busy ? "Đang gửi…" : "Gửi thử 1 từ"}
+      </button>
       {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
     </section>
   );
