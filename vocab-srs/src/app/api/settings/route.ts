@@ -5,9 +5,8 @@ import { envKey, keyHint } from "@/lib/llm";
 import { pushConfigured } from "@/lib/push";
 import { formatTime, parseTime } from "@/lib/time";
 import { WORD_INTERVALS, WORD_STYLES } from "@/lib/options";
-import { MAX_AI_KEYS, type AiKey, type Provider, type PublicSettings, type Settings, type WordStyle } from "@/lib/types";
+import { MAX_AI_KEYS, PROVIDERS, type AiKey, type Provider, type PublicSettings, type Settings, type WordStyle } from "@/lib/types";
 
-const PROVIDERS: Provider[] = ["anthropic", "openai", "gemini"];
 
 function toPublic(s: Settings): PublicSettings {
   const { aiKeys, ...rest } = s;

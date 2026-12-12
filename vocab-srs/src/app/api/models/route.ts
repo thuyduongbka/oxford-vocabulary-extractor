@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { envKey, listModels } from "@/lib/llm";
-import type { Provider } from "@/lib/types";
+import { PROVIDERS, type Provider } from "@/lib/types";
 
 /** Lists a provider's models, with a key typed in the form or a saved one (by id). Doubles as a key check. */
 export async function POST(req: NextRequest) {
@@ -10,7 +10,7 @@ export async function POST(req: NextRequest) {
   if (userId instanceof NextResponse) return userId;
   try {
     const { provider, apiKey, keyId } = (await req.json()) as { provider: Provider; apiKey?: string; keyId?: string };
-    if (!["anthropic", "openai", "gemini"].includes(provider)) {
+    if (!PROVIDERS.includes(provider)) {
       return NextResponse.json({ error: "provider không hợp lệ" }, { status: 400 });
     }
     let key = apiKey?.trim();

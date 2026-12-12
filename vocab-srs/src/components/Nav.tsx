@@ -22,7 +22,7 @@ export function TopNav() {
   const path = usePathname();
   return (
     <nav className="hidden gap-1 sm:flex">
-      {ITEMS.slice(1).map((it) => (
+      {[...ITEMS.slice(1, 4), { href: "/report", label: "Báo cáo" }, ITEMS[4]].map((it) => (
         <Link
           key={it.href}
           href={it.href}

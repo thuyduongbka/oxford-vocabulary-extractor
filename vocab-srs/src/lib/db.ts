@@ -77,6 +77,8 @@ export interface Store {
 
   addReviewLog(log: ReviewLogRow): Promise<void>;
   reviewsSince(userId: string, since: Date): Promise<ReviewLogRow[]>;
+  /** Every card of the user (for the study report). */
+  listCards(userId: string): Promise<CardRow[]>;
 
   listDecks(userId: string): Promise<Deck[]>;
   getDeck(id: string): Promise<Deck | null>;
@@ -103,7 +105,7 @@ interface LegacyAi {
   models?: Partial<Record<Provider, string>>;
 }
 
-const LEGACY_DEFAULT_MODEL: Record<Provider, string> = { anthropic: "claude-opus-5-5", openai: "", gemini: "" };
+const LEGACY_DEFAULT_MODEL: Partial<Record<Provider, string>> ={ anthropic: "claude-opus-5-5", openai: "", gemini: "" };
 
 function legacyAiKeys({ provider, keys = {}, models = {} }: LegacyAi): AiKey[] {
   const order: Provider[] = ["anthropic", "openai", "gemini"];
@@ -111,7 +113,7 @@ function legacyAiKeys({ provider, keys = {}, models = {} }: LegacyAi): AiKey[] {
   if (provider) order.sort((a, b) => Number(b === provider) - Number(a === provider));
   return order
     .filter((p) => keys[p])
-    .map((p) => ({ id: `legacy-${p}`, provider: p, key: keys[p]!, model: models[p] || LEGACY_DEFAULT_MODEL[p] }));
+    .map((p) => ({ id: `legacy-${p}`, provider: p, key: keys[p]!, model: models[p] || LEGACY_DEFAULT_MODEL[p] || "" }));
 }
 
 function mergeSettings(
@@ -319,11 +321,27 @@ class SupabaseStore implements Store {
   async addReviewLog(log: ReviewLogRow) {
     this.check(await this.sb.from("review_logs").insert(log));
   }
+  /** Supabase returns at most 1000 rows per request, so long lists are read page by page. */
+  private async paged<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
+    const size = 1000;
+    const out: T[] = [];
+    for (let from = 0; ; from += size) {
+      const rows = this.check(await page(from, from + size - 1)) ?? [];
+      out.push(...rows);
+      if (rows.length < size) return out;
+    }
+  }
   async reviewsSince(userId: string, since: Date) {
-    return this.check(
-      await this.sb.from("review_logs").select("user_id,card_id,rating,prev_state,reviewed_at")
-        .eq("user_id", userId).gte("reviewed_at", since.toISOString()),
-    ) as ReviewLogRow[];
+    return this.paged<ReviewLogRow>((from, to) =>
+      this.sb.from("review_logs").select("user_id,card_id,rating,prev_state,reviewed_at")
+        .eq("user_id", userId).gte("reviewed_at", since.toISOString())
+        .order("reviewed_at").order("card_id").range(from, to),
+    );
+  }
+  async listCards(userId: string) {
+    return this.paged<CardRow>((from, to) =>
+      this.sb.from("cards").select("*").eq("user_id", userId).order("id").range(from, to),
+    );
   }
 
   async listDecks(userId: string) {
@@ -557,6 +575,9 @@ class LocalStore implements Store {
   async reviewsSince(userId: string, since: Date) {
     const iso = since.toISOString();
     return (await this.read()).logs.filter((l) => l.user_id === userId && l.reviewed_at >= iso);
+  }
+  async listCards(userId: string) {
+    return (await this.read()).cards.filter((c) => c.user_id === userId);
   }
 
   async listDecks(userId: string) {

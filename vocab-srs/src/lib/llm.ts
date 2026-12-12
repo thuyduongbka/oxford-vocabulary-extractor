@@ -17,6 +17,20 @@ const ENV_KEYS: Record<Provider, string> = {
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
   gemini: "GEMINI_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  groq: "GROQ_API_KEY",
+  mistral: "MISTRAL_API_KEY",
+  cerebras: "CEREBRAS_API_KEY",
+};
+
+/** Providers that speak the OpenAI chat-completions API, with their base URL and display name. */
+const OPENAI_COMPAT: Partial<Record<Provider, { base: string; name: string; jsonMode: boolean }>> = {
+  openai: { base: "https://api.openai.com/v1", name: "OpenAI", jsonMode: true },
+  // many free OpenRouter models reject response_format, so there the prompt alone asks for JSON
+  openrouter: { base: "https://openrouter.ai/api/v1", name: "OpenRouter", jsonMode: false },
+  groq: { base: "https://api.groq.com/openai/v1", name: "Groq", jsonMode: true },
+  mistral: { base: "https://api.mistral.ai/v1", name: "Mistral", jsonMode: true },
+  cerebras: { base: "https://api.cerebras.ai/v1", name: "Cerebras", jsonMode: true },
 };
 
 /** Keys from environment variables are a local-development convenience only: once deployed,
@@ -31,6 +45,10 @@ const ENV_MODELS: Record<Provider, string> = {
   anthropic: "claude-opus-5-5",
   openai: "gpt-5-mini",
   gemini: "gemini-flash-latest",
+  openrouter: "openrouter/free",
+  groq: "openai/gpt-oss-120b",
+  mistral: "mistral-small-latest",
+  cerebras: "gpt-oss-120b",
 };
 
 /** The keys to try, highest priority first. Locally, environment keys stand in when none is saved. */
@@ -47,7 +65,10 @@ export function keyHint(key: string) {
 }
 
 export function label(p: Provider) {
-  return p === "anthropic" ? "Claude" : p === "openai" ? "ChatGPT (OpenAI)" : "Gemini";
+  if (p === "anthropic") return "Claude";
+  if (p === "openai") return "ChatGPT (OpenAI)";
+  if (p === "gemini") return "Gemini";
+  return OPENAI_COMPAT[p]!.name;
 }
 
 // ---------------------------------------------------------------------------
@@ -154,12 +175,25 @@ function jsonInstruction(schema: z.ZodType) {
 }
 
 function parseJson<T extends z.ZodType>(text: string, schema: T, who: string): z.infer<T> {
-  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  // reasoning models on some providers put their thinking in <think> tags before the answer
+  const cleaned = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/, "");
   let raw: unknown;
   try {
     raw = JSON.parse(cleaned);
   } catch {
-    throw new Error(`${who} trả về JSON không hợp lệ. Thử lại.`);
+    // models without a JSON mode sometimes wrap the object in a sentence
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    try {
+      if (start < 0 || end <= start) throw new Error();
+      raw = JSON.parse(cleaned.slice(start, end + 1));
+    } catch {
+      throw new Error(`${who} trả về JSON không hợp lệ. Thử lại hoặc đổi model.`);
+    }
   }
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new Error(`${who} trả về thiếu trường dữ liệu. Thử lại hoặc đổi model.`);
@@ -191,7 +225,9 @@ async function fetchRetry(url: string, init: RequestInit, retry: boolean): Promi
   return fetch(url, init);
 }
 
-async function callOpenAI<T extends z.ZodType>(
+/** OpenAI and every provider with the same chat-completions API. */
+async function callOpenAICompat<T extends z.ZodType>(
+  p: Provider,
   key: string,
   model: string,
   system: string,
@@ -199,7 +235,8 @@ async function callOpenAI<T extends z.ZodType>(
   schema: T,
   retry: boolean,
 ): Promise<z.infer<T>> {
-  const res = await fetchRetry("https://api.openai.com/v1/chat/completions", {
+  const { base, name, jsonMode } = OPENAI_COMPAT[p]!;
+  const res = await fetchRetry(`${base}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({
@@ -208,13 +245,16 @@ async function callOpenAI<T extends z.ZodType>(
         { role: "system", content: system + jsonInstruction(schema) },
         { role: "user", content: user },
       ],
-      response_format: { type: "json_object" },
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
     }),
   }, retry);
-  if (!res.ok) throw await httpError(res, "OpenAI");
+  if (!res.ok) throw await httpError(res, name);
   const j = await res.json();
+  // OpenRouter can answer 200 with an error from the upstream model
+  if (j?.error) throw new Error(`Lỗi ${name}: ${j.error.message ?? JSON.stringify(j.error).slice(0, 300)}`);
   const text: string = j?.choices?.[0]?.message?.content ?? "";
-  return parseJson(text, schema, "OpenAI");
+  if (!text) throw new Error(`${name} không trả về nội dung. Thử lại hoặc đổi model.`);
+  return parseJson(text, schema, name);
 }
 
 async function callGemini<T extends z.ZodType>(
@@ -248,8 +288,8 @@ function callOne<T extends z.ZodType>(k: AiKey, system: string, user: string, sc
   const model = k.model.trim();
   if (!model) throw new Error(`Chưa chọn model cho key ${label(k.provider)} ${keyHint(k.key)}.`);
   if (k.provider === "anthropic") return callClaude(k.key, model, system, user, schema, retry);
-  if (k.provider === "openai") return callOpenAI(k.key, model, system, user, schema, retry);
-  return callGemini(k.key, model, system, user, schema, retry);
+  if (k.provider === "gemini") return callGemini(k.key, model, system, user, schema, retry);
+  return callOpenAICompat(k.provider, k.key, model, system, user, schema, retry);
 }
 
 /**
@@ -342,6 +382,22 @@ export async function listModels(p: Provider, key: string): Promise<string[]> {
       .filter((id) => /^(gpt|o\d|chatgpt)/.test(id) && !/(audio|realtime|tts|transcribe|image|search|embedding)/.test(id))
       .sort()
       .reverse();
+  }
+  const compat = OPENAI_COMPAT[p];
+  if (compat) {
+    const res = await fetch(`${compat.base}/models`, { headers: { Authorization: `Bearer ${key}` } });
+    if (!res.ok) throw await httpError(res, compat.name);
+    const j = await res.json();
+    let ids = ((j.data ?? []) as { id: string }[]).map((m) => m.id);
+    if (p === "openrouter") {
+      // OpenRouter's model list is public, so check the key separately; then show the free models only
+      const me = await fetch(`${compat.base}/key`, { headers: { Authorization: `Bearer ${key}` } });
+      if (!me.ok) throw await httpError(me, compat.name);
+      ids = ["openrouter/free", ...ids.filter((id) => id.endsWith(":free"))];
+    }
+    return ids
+      .filter((id) => !/(embed|whisper|tts|audio|moderation|guard|ocr|image|vision-only|transcribe)/i.test(id))
+      .sort();
   }
   const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
     headers: { "x-goog-api-key": key },

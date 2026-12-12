@@ -148,7 +148,9 @@ export interface ReviewLogRow {
   reviewed_at: string;
 }
 
-export type Provider = "anthropic" | "openai" | "gemini";
+/** AI providers. openrouter, groq, mistral and cerebras speak the OpenAI chat-completions API. */
+export const PROVIDERS = ["anthropic", "openai", "gemini", "openrouter", "groq", "mistral", "cerebras"] as const;
+export type Provider = (typeof PROVIDERS)[number];
 
 /** One API key the user added. The list order is the priority: the first key is tried first,
  * and when a call with it fails the next one is tried, and so on. */

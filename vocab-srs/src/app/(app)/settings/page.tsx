@@ -13,7 +13,15 @@ interface Env {
 }
 type Resp = { settings: PublicSettings; env: Env; email?: string };
 
-const PROVIDERS: { id: Provider; name: string; keyUrl: string; keyHint: string; suggestions: string[] }[] = [
+const PROVIDERS: {
+  id: Provider;
+  name: string;
+  keyUrl: string;
+  keyHint: string;
+  suggestions: string[];
+  free?: boolean;
+  note?: string;
+}[] = [
   {
     id: "anthropic",
     name: "Claude",
@@ -28,6 +36,44 @@ const PROVIDERS: { id: Provider; name: string; keyUrl: string; keyHint: string; 
     keyUrl: "https://aistudio.google.com/apikey",
     keyHint: "AIza… hoặc AQ.…",
     suggestions: ["gemini-3.5-flash", "gemini-flash-latest", "gemini-pro-latest"],
+    free: true,
+    note: "Gói free dùng được các model Flash, có giới hạn số lượt mỗi phút và mỗi ngày.",
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    keyUrl: "https://openrouter.ai/settings/keys",
+    keyHint: "sk-or-…",
+    suggestions: ["openrouter/free", "google/gemma-4-31b-it:free"],
+    free: true,
+    note: "Model có đuôi :free là miễn phí (giới hạn lượt mỗi ngày). openrouter/free tự chọn một model free đang chạy được.",
+  },
+  {
+    id: "groq",
+    name: "Groq",
+    keyUrl: "https://console.groq.com/keys",
+    keyHint: "gsk_…",
+    suggestions: ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"],
+    free: true,
+    note: "Gói free, rất nhanh, giới hạn số lượt mỗi phút và mỗi ngày.",
+  },
+  {
+    id: "cerebras",
+    name: "Cerebras",
+    keyUrl: "https://cloud.cerebras.ai/",
+    keyHint: "csk-…",
+    suggestions: ["gpt-oss-120b"],
+    free: true,
+    note: "Gói free, rất nhanh, giới hạn số lượt mỗi phút và mỗi ngày.",
+  },
+  {
+    id: "mistral",
+    name: "Mistral",
+    keyUrl: "https://console.mistral.ai/api-keys",
+    keyHint: "key Mistral",
+    suggestions: ["mistral-small-latest", "mistral-medium-latest", "mistral-large-latest"],
+    free: true,
+    note: "Gói Experiment miễn phí (cần xác minh số điện thoại), giới hạn lượt.",
   },
 ];
 
@@ -286,20 +332,30 @@ function KeyForm({
       }}
     >
       <p className="text-sm font-semibold">{initial ? "Sửa key" : "Thêm key"}</p>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="flex flex-wrap gap-2">
         {PROVIDERS.map((p) => (
           <button
             key={p.id}
             type="button"
             onClick={() => pickProvider(p.id)}
-            className={`rounded-xl px-3 py-2 text-sm font-semibold ring-1 ${
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold ring-1 ${
               provider === p.id ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-700 ring-slate-200"
             }`}
           >
             {p.name}
+            {p.free && (
+              <span
+                className={`rounded-full px-1.5 text-[10px] font-bold uppercase ${
+                  provider === p.id ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-700"
+                }`}
+              >
+                free
+              </span>
+            )}
           </button>
         ))}
       </div>
+      {meta.note && <p className="text-xs text-slate-500">{meta.note}</p>}
       <div className="space-y-1.5">
         <input
           type="password"

@@ -71,6 +71,13 @@ export default function HomePage() {
         </Link>
       </section>
 
+      {stats && stats.totalWords > 0 && (
+        <Link href="/report" className="card flex items-center justify-between py-3 hover:bg-slate-50">
+          <span className="font-medium">📊 Báo cáo học tập</span>
+          <span className="text-sm text-slate-500">Chuỗi ngày, tỉ lệ nhớ, từ hay quên →</span>
+        </Link>
+      )}
+
       {s && s.total === 0 && stats!.totalWords > 0 && (
         <p className="text-center text-slate-500">🎉 Xong hết rồi! Quay lại sau nhé.</p>
       )}
