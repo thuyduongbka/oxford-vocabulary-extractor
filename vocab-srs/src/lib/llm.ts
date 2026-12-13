@@ -81,7 +81,14 @@ Analyse the given English word or phrase and reply in the requested JSON format.
 Rules:
 - All explanations (fields ending in _vi, register, common_mistakes) are in natural Vietnamese.
 - Examples must be natural, modern, spoken-style English a native speaker would really say, with accurate Vietnamese translations.
-- If the input has a typo or is not the canonical form, put the canonical form in "headword".
+- First check the input itself. Learners often type from memory, so fix: spelling mistakes ("recieve" -> "receive"),
+  wrong word forms or particles ("look forward to see" -> "look forward to seeing", "depend of" -> "depend on"),
+  misremembered idioms ("piece of cakes" -> "piece of cake", "once in a blue sky" -> "once in a blue moon"), and
+  words that run together or are split wrongly. If the input is Vietnamese, use the English word or phrase that
+  best matches it. Put the fixed input in "corrected_input", changing only what is wrong: keep the learner's
+  wording, tense and inflection when they are correct (never turn "gave up" into "give up"). When nothing is wrong,
+  copy the input unchanged. In "correction_note_vi" say briefly in Vietnamese what was fixed, or "" if nothing.
+- Analyse the corrected phrase. "headword" is its canonical dictionary form.
 - If a context sentence is given, explain the meaning in that context in "context_meaning_vi", otherwise use "".
 - The cloze sentence must be NEW (not one of the examples), with exactly one "____" replacing the phrase as it appears inflected in that sentence; "answer" is the exact missing text.
 - The production prompt is an everyday Vietnamese sentence whose natural English translation uses the phrase.
@@ -319,14 +326,19 @@ export async function analyzePhrase(
   phrase: string,
   context?: string | null,
   deckNames: string[] = [],
-): Promise<{ analysis: Analysis; suggestedDecks: string[] }> {
-  const { suggested_decks, ...rest } = await call(
+): Promise<{ analysis: Analysis; suggestedDecks: string[]; corrected: string; correctionNote: string }> {
+  const { suggested_decks, corrected_input, correction_note_vi, ...rest } = await call(
     settings,
     ANALYZE_SYSTEM,
     analyzeUser(phrase, context, deckNames),
     AnalyzeOutputSchema,
   );
-  return { analysis: AnalysisSchema.parse(rest), suggestedDecks: cleanSuggestions(suggested_decks, deckNames) };
+  return {
+    analysis: AnalysisSchema.parse(rest),
+    suggestedDecks: cleanSuggestions(suggested_decks, deckNames),
+    corrected: corrected_input.trim().slice(0, 200),
+    correctionNote: correction_note_vi.trim(),
+  };
 }
 
 /** Existing names exactly as the user wrote them, plus at most one short new name. */

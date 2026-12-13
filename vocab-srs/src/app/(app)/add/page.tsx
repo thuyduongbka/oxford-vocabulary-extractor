@@ -14,6 +14,8 @@ type AnalyzeResp = {
   inNotebook: boolean;
   reused: boolean;
   suggestedDecks?: string[];
+  /** The AI fixed what was typed; the phrase box then holds the fixed version. */
+  correction?: { from: string; to: string; note: string };
 };
 
 export default function AddPage() {
@@ -48,6 +50,7 @@ function AddForm() {
     try {
       const r = await api<AnalyzeResp>("/api/analyze", { body: { phrase, context, force } });
       setResult(r);
+      if (r.correction) setPhrase(r.correction.to);
       // pre-select the decks the AI suggested (new names are created on save)
       const sug = r.suggestedDecks ?? [];
       if (sug.length) {
@@ -188,6 +191,24 @@ function AddForm() {
 
       {result && analysis && (
         <>
+          {result.correction && (
+            <div className="rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-900">
+              <p>
+                ✏️ AI đã sửa: <s className="text-sky-700/70">{result.correction.from}</s> →{" "}
+                <b>{result.correction.to}</b>
+              </p>
+              {result.correction.note && <p className="mt-1 text-sky-800">{result.correction.note}</p>}
+              {phrase.trim() === result.correction.to && (
+                <button
+                  type="button"
+                  className="mt-1 font-medium text-sky-700 underline"
+                  onClick={() => setPhrase(result.correction!.from)}
+                >
+                  Giữ nguyên bản tôi gõ
+                </button>
+              )}
+            </div>
+          )}
           {result.inNotebook ? (
             <p className="rounded-xl bg-amber-50 px-4 py-3 text-amber-800">
               Cụm này đã có trong sổ của bạn.{" "}

@@ -44,8 +44,17 @@ export const AnalysisSchema = z.object({
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
 
-/** What the AI returns: the analysis plus deck suggestions, which are per user and never stored with it. */
+/** What the AI returns: the analysis plus the corrected input and deck suggestions, which are per
+ * request and never stored with the shared analysis. */
 export const AnalyzeOutputSchema = AnalysisSchema.extend({
+  corrected_input: z
+    .string()
+    .describe("The learner's input with its mistakes fixed, or the input unchanged when it is already correct")
+    .default(""),
+  correction_note_vi: z
+    .string()
+    .describe("What was fixed and why, briefly in Vietnamese; empty string when nothing was fixed")
+    .default(""),
   suggested_decks: z
     .array(z.string())
     .describe("Names of the user's decks this phrase fits (copied exactly), plus at most one new deck name")
