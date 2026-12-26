@@ -139,6 +139,7 @@ async function callClaude<T extends z.ZodType>(
   user: string,
   schema: T,
   retry: boolean,
+  signal: AbortSignal,
 ): Promise<z.infer<T>> {
   // with another key to fall back to, failing fast beats waiting through retries
   const client = new Anthropic({ apiKey: key, maxRetries: retry ? 2 : 0 });
@@ -156,7 +157,7 @@ async function callClaude<T extends z.ZodType>(
       ...(useFallbacks
         ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
         : {}),
-    });
+    }, { signal });
     if (res.stop_reason === "refusal") {
       throw new Error("Claude từ chối trả lời yêu cầu này. Thử diễn đạt lại hoặc đổi model.");
     }
@@ -164,6 +165,7 @@ async function callClaude<T extends z.ZodType>(
     if (!res.parsed_output) throw new Error("Claude trả về dữ liệu không đúng định dạng. Thử lại.");
     return res.parsed_output as z.infer<T>;
   } catch (e) {
+    if (signal.aborted) throw e;
     if (e instanceof Anthropic.AuthenticationError) throw new Error("API key Claude không hợp lệ.");
     if (e instanceof Anthropic.PermissionDeniedError) throw new Error("API key Claude không có quyền dùng model này.");
     if (e instanceof Anthropic.NotFoundError) throw new Error(`Không tìm thấy model Claude "${model}".`);
@@ -229,6 +231,7 @@ async function fetchRetry(url: string, init: RequestInit, retry: boolean): Promi
   const res = await fetch(url, init);
   if (!retry || ![500, 502, 503, 504].includes(res.status)) return res;
   await new Promise((r) => setTimeout(r, 2000));
+  init.signal?.throwIfAborted();
   return fetch(url, init);
 }
 
@@ -241,10 +244,12 @@ async function callOpenAICompat<T extends z.ZodType>(
   user: string,
   schema: T,
   retry: boolean,
+  signal: AbortSignal,
 ): Promise<z.infer<T>> {
   const { base, name, jsonMode } = OPENAI_COMPAT[p]!;
   const res = await fetchRetry(`${base}/chat/completions`, {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
@@ -271,10 +276,12 @@ async function callGemini<T extends z.ZodType>(
   user: string,
   schema: T,
   retry: boolean,
+  signal: AbortSignal,
 ): Promise<z.infer<T>> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const res = await fetchRetry(url, {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system + jsonInstruction(schema) }] },
@@ -291,29 +298,55 @@ async function callGemini<T extends z.ZodType>(
   return parseJson(text, schema, "Gemini");
 }
 
-function callOne<T extends z.ZodType>(k: AiKey, system: string, user: string, schema: T, retry: boolean) {
+function callOne<T extends z.ZodType>(
+  k: AiKey,
+  system: string,
+  user: string,
+  schema: T,
+  retry: boolean,
+  signal: AbortSignal,
+) {
   const model = k.model.trim();
   if (!model) throw new Error(`Chưa chọn model cho key ${label(k.provider)} ${keyHint(k.key)}.`);
-  if (k.provider === "anthropic") return callClaude(k.key, model, system, user, schema, retry);
-  if (k.provider === "gemini") return callGemini(k.key, model, system, user, schema, retry);
-  return callOpenAICompat(k.provider, k.key, model, system, user, schema, retry);
+  if (k.provider === "anthropic") return callClaude(k.key, model, system, user, schema, retry, signal);
+  if (k.provider === "gemini") return callGemini(k.key, model, system, user, schema, retry, signal);
+  return callOpenAICompat(k.provider, k.key, model, system, user, schema, retry, signal);
 }
+
+/** Time for the whole key chain: must stay below maxDuration (60s) of /api/analyze and /api/grade,
+ * or the platform cuts the request with a 504 before the next key gets a chance. */
+const TOTAL_BUDGET_MS = 55_000;
+/** Longest one key may take while other keys are still waiting; the last key gets all time left. */
+const PER_KEY_TIMEOUT_MS = 25_000;
+/** Below this, starting another call is pointless. */
+const MIN_ATTEMPT_MS = 3_000;
 
 /**
  * Tries the user's keys in priority order. Any failure (bad key, no credit, rate limit, overload,
- * unusable output) moves on to the next key; only when every key failed is the error shown.
+ * timeout, unusable output) moves on to the next key; only when every key failed is the error shown.
  */
 async function call<T extends z.ZodType>(settings: Settings, system: string, user: string, schema: T) {
   const chain = aiChain(settings);
   if (chain.length === 0) throw new Error("Chưa có API key AI nào. Vào Cài đặt để thêm key.");
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
   const failures: string[] = [];
   for (const [i, k] of chain.entries()) {
     const last = i === chain.length - 1;
+    const left = deadline - Date.now();
+    if (left < MIN_ATTEMPT_MS) {
+      failures.push(`${i + 1}. ${label(k.provider)} ${keyHint(k.key)}: bỏ qua vì đã hết thời gian chờ.`);
+      continue;
+    }
+    const ms = last ? left : Math.min(PER_KEY_TIMEOUT_MS, left);
+    const signal = AbortSignal.timeout(ms);
     try {
-      return await callOne(k, system, user, schema, last);
+      return await callOne(k, system, user, schema, last, signal);
     } catch (e) {
-      const msg = (e as Error).message;
-      if (chain.length === 1) throw e;
+      const err = signal.aborted
+        ? new Error(`${label(k.provider)} không phản hồi sau ${Math.round(ms / 1000)} giây (timeout). Thử lại hoặc đổi model.`)
+        : (e as Error);
+      const msg = err.message;
+      if (chain.length === 1) throw err;
       failures.push(`${i + 1}. ${label(k.provider)} ${keyHint(k.key)} (${k.model || "chưa chọn model"}): ${msg}`);
       if (!last) console.warn(`[ai] key ${i + 1}/${chain.length} (${k.provider}) failed, trying the next: ${msg}`);
     }
