@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { DeckPicker } from "@/components/DeckPicker";
 import { WordsTabs } from "@/components/WordsTabs";
 import { api } from "@/lib/client";
 import type { Word } from "@/lib/types";
+import { typeLabel } from "@/lib/wordType";
 
 interface Resp {
   words: Word[];
@@ -15,6 +17,7 @@ interface Resp {
 
 const NO_DECK = "__none";
 const CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"];
+const PAGE_SIZE = 30;
 
 /** AI writes types freely ("Idiom", "phrasal verb"), so group them case-insensitively. */
 const typeKey = (t: string) => t.trim().toLowerCase();
@@ -27,20 +30,34 @@ export default function WordsPage() {
   const [deck, setDeck] = useState(params.get("deck") ?? "");
   const [type, setType] = useState("");
   const [cefr, setCefr] = useState("");
+  const [page, setPage] = useState(1);
+  /** multi-select: words chosen across pages */
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [picking, setPicking] = useState(false);
+  const [deckIds, setDeckIds] = useState<string[]>([]);
+  const [newDecks, setNewDecks] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
 
+  const load = useCallback(
+    () =>
+      api<Resp>("/api/words")
+        .then(setData)
+        .catch((e) => setError(e.message)),
+    [],
+  );
   useEffect(() => {
-    api<Resp>("/api/words")
-      .then(setData)
-      .catch((e) => setError(e.message));
-  }, []);
+    load();
+  }, [load]);
 
   const words = data?.words ?? null;
   const deckName = useMemo(() => new Map(data?.decks.map((d) => [d.id, d.name])), [data]);
 
   const types = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const w of words ?? []) if (w.analysis.type) seen.set(typeKey(w.analysis.type), w.analysis.type.trim());
-    return [...seen].sort((a, b) => a[0].localeCompare(b[0]));
+    for (const w of words ?? []) if (w.analysis.type) seen.set(typeKey(w.analysis.type), typeLabel(w.analysis.type));
+    return [...seen].sort((a, b) => a[1].localeCompare(b[1], "vi"));
   }, [words]);
   const levels = useMemo(
     () => CEFR_ORDER.filter((l) => words?.some((w) => w.analysis.cefr?.toUpperCase().startsWith(l))),
@@ -65,6 +82,61 @@ export default function WordsPage() {
   }, [words, data, q, deck, type, cefr]);
 
   const filtering = Boolean(deck || type || cefr || q.trim());
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const shown = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const allShownSelected = shown.length > 0 && shown.every((w) => selected.has(w.id));
+  const allFilteredSelected = filtered.length > 0 && filtered.every((w) => selected.has(w.id));
+
+  function goTo(p: number) {
+    setPage(p);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function selectMany(ids: string[], on: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+    setPicking(false);
+    setDeckIds([]);
+    setNewDecks([]);
+  }
+
+  async function addToDecks() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ added: number; decks: { name: string }[] }>("/api/decks/add-words", {
+        body: { wordIds: [...selected], deckIds, newDecks },
+      });
+      setMsg(`✓ Đã thêm ${r.added} từ vào ${r.decks.map((d) => `“${d.name}”`).join(", ")}`);
+      stopSelecting();
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -74,14 +146,25 @@ export default function WordsPage() {
           + Thêm
         </Link>
       </div>
-      <input className="input" placeholder="Tìm theo tiếng Anh hoặc tiếng Việt…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input
+        className="input"
+        placeholder="Tìm theo tiếng Anh hoặc tiếng Việt…"
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setPage(1);
+        }}
+      />
 
       {data && data.words.length > 0 && (
         <div className="grid grid-cols-3 gap-2">
           <select
             className={`select min-w-0 ${deck ? "select-on" : ""}`}
             value={deck}
-            onChange={(e) => setDeck(e.target.value)}
+            onChange={(e) => {
+              setDeck(e.target.value);
+              setPage(1);
+            }}
             aria-label="Lọc theo bộ thẻ"
           >
             <option value="">Bộ thẻ</option>
@@ -96,7 +179,10 @@ export default function WordsPage() {
             <select
               className={`select min-w-0 ${cefr ? "select-on" : ""}`}
               value={cefr}
-              onChange={(e) => setCefr(e.target.value)}
+              onChange={(e) => {
+                setCefr(e.target.value);
+                setPage(1);
+              }}
               aria-label="Lọc theo cấp độ"
             >
               <option value="">Cấp độ</option>
@@ -111,7 +197,10 @@ export default function WordsPage() {
             <select
               className={`select min-w-0 ${type ? "select-on" : ""}`}
               value={type}
-              onChange={(e) => setType(e.target.value)}
+              onChange={(e) => {
+                setType(e.target.value);
+                setPage(1);
+              }}
               aria-label="Lọc theo loại từ"
             >
               <option value="">Loại từ</option>
@@ -127,49 +216,183 @@ export default function WordsPage() {
 
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>}
       {!words && !error && <div className="card h-40 animate-pulse" />}
+      {msg && (
+        <p className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-4 py-2 text-sm text-emerald-800">
+          <span>{msg}</span>
+          <button className="text-emerald-600" onClick={() => setMsg("")} aria-label="Đóng">
+            ✕
+          </button>
+        </p>
+      )}
       {words && (
-        <p className="text-sm text-slate-500">
-          {filtering ? `${filtered.length} / ${words.length} từ` : `${words.length} từ`}
-          {filtering && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-slate-500">
+            {filtering ? `${filtered.length} / ${words.length} từ` : `${words.length} từ`}
+            {filtering && (
+              <button
+                className="ml-3 font-medium text-indigo-600"
+                onClick={() => {
+                  setDeck("");
+                  setType("");
+                  setCefr("");
+                  setQ("");
+                  setPage(1);
+                }}
+              >
+                Bỏ lọc
+              </button>
+            )}
+          </p>
+          {words.length > 0 &&
+            (selecting ? (
+              <button className="text-sm font-medium text-slate-500" onClick={stopSelecting}>
+                Huỷ chọn
+              </button>
+            ) : (
+              <button
+                className="text-sm font-medium text-indigo-600"
+                onClick={() => {
+                  setSelecting(true);
+                  setMsg("");
+                }}
+              >
+                ☑ Chọn
+              </button>
+            ))}
+        </div>
+      )}
+      {selecting && filtered.length > 0 && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <button
+            className="font-medium text-indigo-600"
+            onClick={() =>
+              selectMany(
+                shown.map((w) => w.id),
+                !allShownSelected,
+              )
+            }
+          >
+            {allShownSelected ? "Bỏ chọn trang này" : "Chọn cả trang"}
+          </button>
+          {pages > 1 && (
             <button
-              className="ml-3 font-medium text-indigo-600"
-              onClick={() => {
-                setDeck("");
-                setType("");
-                setCefr("");
-                setQ("");
-              }}
+              className="font-medium text-indigo-600"
+              onClick={() =>
+                selectMany(
+                  filtered.map((w) => w.id),
+                  !allFilteredSelected,
+                )
+              }
             >
-              Bỏ lọc
+              {allFilteredSelected ? `Bỏ chọn cả ${filtered.length} từ` : `Chọn cả ${filtered.length} từ`}
             </button>
           )}
-        </p>
+        </div>
       )}
       {words && filtered.length === 0 && (
         <p className="py-8 text-center text-slate-500">{words.length ? "Không có từ nào khớp." : "Chưa có từ nào."}</p>
       )}
       {filtered.length > 0 && (
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/70">
-          {filtered.map((w) => {
+          {shown.map((w) => {
             const decks = (data?.deckIdsByWord[w.id] ?? []).map((id) => deckName.get(id)).filter(Boolean);
+            const on = selected.has(w.id);
+            const row = `flex w-full items-center gap-3 px-4 py-3 text-left ${on ? "bg-indigo-50" : "hover:bg-slate-50"}`;
+            const body = (
+              <>
+                {selecting && (
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border text-xs ${
+                      on ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300 bg-white"
+                    }`}
+                    aria-hidden
+                  >
+                    {on && "✓"}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{w.analysis.headword || w.phrase}</p>
+                  <p className="truncate text-sm text-slate-500">{w.analysis.meaning_vi}</p>
+                  {decks.length > 0 && <p className="truncate text-xs text-indigo-600">{decks.join(" · ")}</p>}
+                </div>
+                {w.analysis.cefr && (
+                  <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700">
+                    {w.analysis.cefr}
+                  </span>
+                )}
+              </>
+            );
             return (
               <li key={w.id}>
-                <Link href={`/words/${w.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium">{w.analysis.headword || w.phrase}</p>
-                    <p className="truncate text-sm text-slate-500">{w.analysis.meaning_vi}</p>
-                    {decks.length > 0 && <p className="truncate text-xs text-indigo-600">{decks.join(" · ")}</p>}
-                  </div>
-                  {w.analysis.cefr && (
-                    <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700">
-                      {w.analysis.cefr}
-                    </span>
-                  )}
-                </Link>
+                {selecting ? (
+                  <button type="button" className={row} onClick={() => toggle(w.id)} aria-pressed={on}>
+                    {body}
+                  </button>
+                ) : (
+                  <Link href={`/words/${w.id}`} className={row}>
+                    {body}
+                  </Link>
+                )}
               </li>
             );
           })}
         </ul>
+      )}
+
+      {pages > 1 && (
+        <nav className="flex items-center justify-between gap-2" aria-label="Phân trang">
+          <button className="btn-ghost py-1.5 text-sm" disabled={current <= 1} onClick={() => goTo(current - 1)}>
+            ‹ Trước
+          </button>
+          <span className="text-sm text-slate-500">
+            Trang {current} / {pages}
+          </span>
+          <button className="btn-ghost py-1.5 text-sm" disabled={current >= pages} onClick={() => goTo(current + 1)}>
+            Sau ›
+          </button>
+        </nav>
+      )}
+
+      {selecting && selected.size > 0 && (
+        <div className="sticky bottom-20 z-10 sm:bottom-4">
+          {picking ? (
+            <div className="card space-y-3 shadow-lg">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold">Thêm {selected.size} từ vào bộ thẻ</h3>
+                <button
+                  className="text-sm text-slate-400 hover:text-slate-600"
+                  onClick={() => setPicking(false)}
+                  aria-label="Đóng"
+                >
+                  ✕
+                </button>
+              </div>
+              <DeckPicker
+                decks={data?.decks ?? []}
+                selected={deckIds}
+                newNames={newDecks}
+                onChange={(ids, ns) => {
+                  setDeckIds(ids);
+                  setNewDecks(ns);
+                }}
+              />
+              <button
+                className="btn-primary w-full"
+                onClick={addToDecks}
+                disabled={busy || (deckIds.length === 0 && newDecks.length === 0)}
+              >
+                {busy ? "Đang thêm…" : "Thêm vào bộ đã chọn"}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2 text-white shadow-lg">
+              <span className="flex-1 text-sm">Đã chọn {selected.size} từ</span>
+              <button className="btn-primary py-1.5 text-sm" onClick={() => setPicking(true)}>
+                + Thêm vào bộ thẻ
+              </button>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

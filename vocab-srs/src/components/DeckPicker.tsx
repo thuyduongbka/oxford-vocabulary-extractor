@@ -55,7 +55,6 @@ export function DeckPicker({
             onClick={() => onChange(on ? selected.filter((x) => x !== d.id) : [...selected, d.id], newNames)}
           >
             {on ? "✓ " : ""}
-            
             {d.name}
           </button>
         );
@@ -68,8 +67,7 @@ export function DeckPicker({
           onClick={() => onChange(selected, newNames.filter((x) => x !== n))}
           title="Bộ mới, sẽ được tạo khi lưu. Bấm để bỏ."
         >
-          ✓ 
-          {n} <span className="text-xs opacity-80">(mới)</span>
+          ✓ {n} <span className="text-xs opacity-80">(mới)</span>
         </button>
       ))}
       {adding ? (
