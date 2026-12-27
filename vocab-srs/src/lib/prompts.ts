@@ -15,6 +15,10 @@ Rules:
   wording, tense and inflection when they are correct (never turn "gave up" into "give up"). When nothing is wrong,
   copy the input unchanged. In "correction_note_vi" say briefly in Vietnamese what was fixed, or "" if nothing.
 - Analyse the corrected phrase. "headword" is its canonical dictionary form.
+- "type" is in lowercase English. For a single word give its part of speech (noun, verb, adjective, adverb,
+  preposition, conjunction, pronoun, determiner, interjection), as used in the context sentence if one is given;
+  if two are equally common, give both like "noun, verb". Never use just "word". For several words use
+  idiom, phrasal verb, collocation, expression or slang.
 - If a context sentence is given, explain the meaning in that context in "context_meaning_vi", otherwise use "".
 - The cloze sentence must be NEW (not one of the examples), with exactly one "____" replacing the phrase as it appears inflected in that sentence; "answer" is the exact missing text.
 - The production prompt is an everyday Vietnamese sentence whose natural English translation uses the phrase.
@@ -31,7 +35,7 @@ const SHAPE = `{
   "corrected_input": "the input with mistakes fixed, or unchanged",
   "correction_note_vi": "",
   "headword": "canonical dictionary form",
-  "type": "idiom | phrasal verb | collocation | word | expression | slang",
+  "type": "noun | verb | adjective | adverb | ... for one word; idiom | phrasal verb | collocation | expression | slang for several",
   "ipa": "/US IPA/",
   "cefr": "A1 | A2 | B1 | B2 | C1 | C2",
   "meaning_vi": "nghĩa tiếng Việt ngắn gọn",

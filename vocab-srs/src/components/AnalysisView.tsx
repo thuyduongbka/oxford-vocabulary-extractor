@@ -2,6 +2,7 @@
 
 import type { Analysis } from "@/lib/types";
 import { youtubeLabel } from "@/lib/client";
+import { typeLabel } from "@/lib/wordType";
 import { SpeakButton } from "./SpeakButton";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -47,7 +48,11 @@ export function AnalysisView({
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
             {a.ipa && <span className="font-mono">{a.ipa}</span>}
-            {a.type && <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-indigo-700">{a.type}</span>}
+            {a.type && (
+              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-indigo-700" title={a.type}>
+                {typeLabel(a.type)}
+              </span>
+            )}
             {a.cefr && <span className="rounded bg-amber-50 px-1.5 py-0.5 font-medium text-amber-700">{a.cefr}</span>}
             {a.register && <span className="rounded bg-slate-100 px-1.5 py-0.5">{a.register}</span>}
           </div>

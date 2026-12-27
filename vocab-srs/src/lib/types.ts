@@ -8,7 +8,10 @@ export const AnalysisSchema = z.object({
     .describe("Canonical dictionary form, e.g. \"follow in sb's footsteps\""),
   type: z
     .string()
-    .describe("idiom | phrasal verb | collocation | word | expression | slang | ..."),
+    .describe(
+      "For a single word its part of speech: noun | verb | adjective | adverb | preposition | conjunction | pronoun | determiner | interjection " +
+        "(both, comma-separated, if two are common, e.g. \"noun, verb\"). For several words: idiom | phrasal verb | collocation | expression | slang",
+    ),
   ipa: z.string().describe("IPA pronunciation of the headword (US)"),
   cefr: z.string().describe("Estimated CEFR level: A1, A2, B1, B2, C1 or C2"),
   meaning_vi: z.string().describe("Short, natural Vietnamese meaning"),

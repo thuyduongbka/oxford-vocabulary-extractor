@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { clip, ogFonts } from "@/lib/og-fonts";
 import { wordPreview } from "@/lib/share";
+import { typeLabel } from "@/lib/wordType";
 
 export const alt = "Thẻ từ vựng";
 export const size = { width: 1200, height: 630 };
@@ -55,7 +56,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             Sổ từ vựng
             {w?.type && (
               <div style={{ display: "flex", marginLeft: 12, padding: "4px 14px", borderRadius: 10, background: "#eef2ff", color: "#4338ca", fontSize: 24 }}>
-                {clip(w.type, 20)}
+                {clip(typeLabel(w.type), 20)}
               </div>
             )}
             {w?.cefr && (
