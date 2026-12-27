@@ -140,11 +140,14 @@ export default function DeckPage() {
         )}
 
         {owner ? (
-          <div className="flex gap-2">
-            <Link href={`/review?deck=${deck.id}`} className="btn-primary flex-1">
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/review?deck=${deck.id}`} className="btn-primary w-full whitespace-nowrap sm:w-auto sm:flex-1">
               Ôn bộ này
             </Link>
-            <Link href={`/words?deck=${deck.id}`} className="btn-ghost">
+            <Link href={`/add?deck=${deck.id}`} className="btn-ghost flex-1 whitespace-nowrap sm:flex-none">
+              + Thêm từ
+            </Link>
+            <Link href={`/words?deck=${deck.id}`} className="btn-ghost flex-1 whitespace-nowrap sm:flex-none">
               Lọc trong sổ
             </Link>
           </div>
@@ -165,7 +168,12 @@ export default function DeckPage() {
 
       {words.length === 0 ? (
         <p className="py-6 text-center text-slate-500">
-          Bộ này chưa có từ nào. Mở một từ trong sổ rồi chọn bộ thẻ ở mục “Bộ thẻ”.
+          Bộ này chưa có từ nào.{" "}
+          {owner && (
+            <Link href={`/add?deck=${deck.id}`} className="font-medium text-indigo-600">
+              + Thêm từ vào bộ
+            </Link>
+          )}
         </p>
       ) : (
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/70">

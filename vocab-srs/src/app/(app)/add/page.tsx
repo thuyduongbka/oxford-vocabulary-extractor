@@ -35,7 +35,11 @@ function AddForm() {
   const [showMore, setShowMore] = useState(Boolean(params.get("context") || params.get("url")));
   const [result, setResult] = useState<AnalyzeResp | null>(null);
   const [decks, setDecks] = useState<DeckOption[]>([]);
-  const [deckIds, setDeckIds] = useState<string[]>([]);
+  /** opened from a deck page: the word goes in that deck */
+  const deckParam = params.get("deck");
+  const targetDeck = deckParam ? decks.find((d) => d.id === deckParam) : undefined;
+  const [deckIds, setDeckIds] = useState<string[]>(deckParam ? [deckParam] : []);
+  const [addedToDeck, setAddedToDeck] = useState(false);
   const [newDecks, setNewDecks] = useState<string[]>([]);
   const analysis = result?.analysis ?? null;
   const [busy, setBusy] = useState<"" | "analyze" | "save">("");
@@ -47,6 +51,7 @@ function AddForm() {
     setBusy("analyze");
     setError("");
     setResult(null);
+    setAddedToDeck(false);
     try {
       const r = await api<AnalyzeResp>("/api/analyze", { body: { phrase, context, force } });
       setResult(r);
@@ -91,7 +96,27 @@ function AddForm() {
       setContext("");
       setSource("");
       setResult(null);
-      router.replace("/add?saved=1");
+      if (deckParam) {
+        setDeckIds([deckParam]);
+        router.replace(`/add?deck=${deckParam}&saved=1`);
+      } else {
+        router.replace("/add?saved=1");
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  /** The word is already in my notebook: just put it in the deck this page was opened from. */
+  async function addExistingToDeck() {
+    if (!result?.sharedId || !deckParam) return;
+    setBusy("save");
+    setError("");
+    try {
+      await api(`/api/decks/${deckParam}`, { method: "PATCH", body: { addWordIds: [result.sharedId] } });
+      setAddedToDeck(true);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -125,9 +150,19 @@ function AddForm() {
         }}
       >
         <h1 className="text-lg font-bold">Thêm từ / cụm từ</h1>
+        {deckParam && (
+          <p className="flex items-center justify-between gap-2 rounded-xl bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+            <span className="min-w-0 truncate">
+              Thêm vào bộ <b>{targetDeck?.name ?? "…"}</b>
+            </span>
+            <Link href={`/decks/${deckParam}`} className="shrink-0 font-medium text-indigo-600">
+              ← Về bộ
+            </Link>
+          </p>
+        )}
         {saved && (
           <p className="rounded-xl bg-emerald-50 px-3 py-2 text-emerald-800">
-            ✓ Đã lưu. Thẻ đầu tiên sẽ xuất hiện trong mục Ôn tập.
+            ✓ Đã lưu{targetDeck ? ` vào bộ “${targetDeck.name}”` : ""}. Thẻ đầu tiên sẽ xuất hiện trong mục Ôn tập.
           </p>
         )}
         <textarea
@@ -215,6 +250,21 @@ function AddForm() {
               <Link href={`/words/${result.sharedId}`} className="font-semibold underline">
                 Xem bản đã lưu
               </Link>
+              {deckParam &&
+                (addedToDeck ? (
+                  <span className="mt-1 block font-medium text-emerald-700">
+                    ✓ Đã thêm vào bộ “{targetDeck?.name}”
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-primary mt-2 w-full"
+                    onClick={addExistingToDeck}
+                    disabled={busy !== ""}
+                  >
+                    {busy === "save" ? "Đang thêm…" : `+ Thêm vào bộ “${targetDeck?.name ?? ""}”`}
+                  </button>
+                ))}
             </p>
           ) : (
             result.reused && (

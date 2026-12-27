@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, requireUser } from "@/lib/auth";
 import { db, DeckNameTakenError } from "@/lib/db";
-import { cleanDeckName } from "@/lib/decks";
+import { addWordsToDecks, cleanDeckName } from "@/lib/decks";
 import type { Word } from "@/lib/types";
 
 /**
@@ -48,7 +48,10 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/decks/[id]">
   }
 }
 
-/** PATCH { name }: rename; or { removeWordIds }: take words out of the deck (they stay in the notebook). */
+/**
+ * PATCH { name }: rename; { addWordIds }: put words from my notebook in the deck;
+ * { removeWordIds }: take words out of the deck (they stay in the notebook).
+ */
 export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/decks/[id]">) {
   const userId = requireUser(req);
   if (userId instanceof NextResponse) return userId;
@@ -57,11 +60,16 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/decks/[id]
     const store = db();
     const deck = await store.getDeck(id);
     if (deck?.user_id !== userId) return NextResponse.json({ error: "Không tìm thấy bộ thẻ" }, { status: 404 });
-    const body = (await req.json()) as { name?: string; removeWordIds?: string[] };
+    const body = (await req.json()) as { name?: string; addWordIds?: string[]; removeWordIds?: string[] };
     if (body.name !== undefined) {
       const name = cleanDeckName(body.name);
       if (!name) return NextResponse.json({ error: "Tên bộ thẻ cần 1–40 ký tự" }, { status: 400 });
       await store.renameDeck(userId, id, name);
+    }
+    if (Array.isArray(body.addWordIds) && body.addWordIds.length) {
+      // only words already in my notebook
+      const mine = await store.getWords(userId, body.addWordIds.map(String));
+      await addWordsToDecks(userId, [deck], mine.map((w) => w.id));
     }
     if (Array.isArray(body.removeWordIds) && body.removeWordIds.length) {
       await store.removeFromDeck(userId, id, body.removeWordIds.map(String));
