@@ -6,6 +6,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { AnalysisView } from "@/components/AnalysisView";
 import { DeckPicker, type DeckOption } from "@/components/DeckPicker";
 import { api } from "@/lib/client";
+import { manualPrompt, parseManualAnalysis } from "@/lib/prompts";
 import type { Analysis } from "@/lib/types";
 
 type AnalyzeResp = {
@@ -43,6 +44,8 @@ function AddForm() {
   const analysis = result?.analysis ?? null;
   const [busy, setBusy] = useState<"" | "analyze" | "save">("");
   const [error, setError] = useState("");
+  /** copy-and-paste fallback for when every AI key fails */
+  const [manual, setManual] = useState(false);
   const autoRan = useRef(false);
 
   async function analyze(force = false) {
@@ -54,12 +57,33 @@ function AddForm() {
     try {
       const r = await api<AnalyzeResp>("/api/analyze", { body: { phrase, context, force } });
       setResult(r);
+      setManual(false);
       if (r.correction) setPhrase(r.correction.to);
     } catch (e) {
       setError((e as Error).message);
+      setManual(true);
     } finally {
       setBusy("");
     }
+  }
+
+  /** A result pasted from a chat AI: shown and saved like one from the server. */
+  function applyManual(out: ReturnType<typeof parseManualAnalysis>) {
+    const { corrected_input, correction_note_vi, ...a } = out;
+    const typed = phrase.trim();
+    const fixed = corrected_input.trim();
+    const changed = fixed && fixed.toLowerCase() !== typed.toLowerCase();
+    setResult({
+      analysis: a,
+      sharedId: null,
+      inNotebook: false,
+      reused: false,
+      correction: changed ? { from: typed, to: fixed, note: correction_note_vi.trim() } : undefined,
+    });
+    if (changed) setPhrase(fixed);
+    setError("");
+    setManual(false);
+    setAddedToDeck(false);
   }
 
   async function save() {
@@ -188,6 +212,15 @@ function AddForm() {
         <button className="btn-primary w-full" disabled={!phrase.trim() || busy !== ""}>
           {busy === "analyze" ? "AI đang phân tích…" : "Phân tích bằng AI"}
         </button>
+        {!manual && (
+          <button
+            type="button"
+            className="block w-full text-center text-xs text-slate-500 hover:text-slate-700"
+            onClick={() => setManual(true)}
+          >
+            AI trong app lỗi? Dùng ChatGPT / Gemini bên ngoài rồi dán kết quả
+          </button>
+        )}
       </form>
 
       {error && (
@@ -202,6 +235,10 @@ function AddForm() {
             </>
           )}
         </div>
+      )}
+
+      {manual && busy !== "analyze" && (
+        <ManualPaste phrase={phrase} context={context} onUse={applyManual} onClose={() => setManual(false)} />
       )}
 
       {busy === "analyze" && (
@@ -295,5 +332,113 @@ function AddForm() {
         </>
       )}
     </div>
+  );
+}
+
+/** Copy a prompt into any chat AI, paste its JSON back: works when every API key fails. */
+function ManualPaste({
+  phrase,
+  context,
+  onUse,
+  onClose,
+}: {
+  phrase: string;
+  context: string;
+  onUse: (out: ReturnType<typeof parseManualAnalysis>) => void;
+  onClose: () => void;
+}) {
+  const [pasted, setPasted] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(false);
+  const [err, setErr] = useState("");
+  const prompt = manualPrompt(phrase, context);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopied(true);
+    } catch {
+      setShowPrompt(true); // let the user select it by hand
+    }
+  }
+
+  function apply(text = pasted) {
+    try {
+      onUse(parseManualAnalysis(text));
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  /** Reads the AI's reply straight from the clipboard and uses it. */
+  async function pasteFromClipboard() {
+    setErr("");
+    let text = "";
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      setErr("Trình duyệt không cho đọc clipboard. Hãy dán (Ctrl+V / giữ để dán) vào ô bên dưới.");
+      return;
+    }
+    if (!text.trim()) {
+      setErr("Clipboard đang trống. Hãy copy câu trả lời của AI trước.");
+      return;
+    }
+    setPasted(text);
+    apply(text);
+  }
+
+  return (
+    <section className="card space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <h2 className="font-semibold">Tự lấy kết quả từ AI bên ngoài</h2>
+        <button type="button" className="text-sm text-slate-400 hover:text-slate-600" onClick={onClose} aria-label="Đóng">
+          ✕
+        </button>
+      </div>
+      <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
+        <li>Copy prompt (đã có sẵn từ và câu gốc của bạn).</li>
+        <li>Dán vào ChatGPT, Gemini hoặc Claude trên web, gửi đi.</li>
+        <li>Copy toàn bộ câu trả lời (JSON), quay lại đây bấm “Dán kết quả”.</li>
+      </ol>
+      <div className="flex gap-2">
+        <button type="button" className="btn-primary flex-1 whitespace-nowrap" onClick={copy} disabled={!phrase.trim()}>
+          {copied ? "✓ Đã copy" : "📋 Copy prompt"}
+        </button>
+        <button type="button" className="btn-primary flex-1 whitespace-nowrap" onClick={pasteFromClipboard}>
+          📥 Dán kết quả
+        </button>
+      </div>
+      <button
+        type="button"
+        className="text-sm font-medium text-indigo-600"
+        onClick={() => setShowPrompt((v) => !v)}
+        disabled={!phrase.trim()}
+      >
+        {showPrompt ? "Ẩn prompt" : "Xem prompt"}
+      </button>
+      {!phrase.trim() && <p className="text-sm text-amber-700">Nhập từ hoặc cụm từ ở trên trước.</p>}
+      {showPrompt && (
+        <textarea
+          className="input h-48 resize-y font-mono text-xs"
+          readOnly
+          value={prompt}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      )}
+      <textarea
+        className="input min-h-[6rem] resize-y font-mono text-xs"
+        placeholder='Hoặc dán tay câu trả lời của AI vào đây, ví dụ { "headword": … }'
+        value={pasted}
+        onChange={(e) => {
+          setPasted(e.target.value);
+          setErr("");
+        }}
+      />
+      {err && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
+      <button type="button" className="btn-ghost w-full" onClick={() => apply()} disabled={!pasted.trim()}>
+        Dùng kết quả này
+      </button>
+    </section>
   );
 }

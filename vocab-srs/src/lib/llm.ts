@@ -12,6 +12,7 @@ import {
   type Provider,
   type Settings,
 } from "./types";
+import { ANALYZE_SYSTEM, analyzeUser } from "./prompts";
 
 const ENV_KEYS: Record<Provider, string> = {
   anthropic: "ANTHROPIC_API_KEY",
@@ -75,30 +76,6 @@ export function label(p: Provider) {
 // Prompts
 // ---------------------------------------------------------------------------
 
-const ANALYZE_SYSTEM = `You are an expert English teacher for Vietnamese learners (B1-C1).
-The learner collects words and phrases they hear in YouTube videos and wants to remember and USE them.
-Analyse the given English word or phrase and reply in the requested JSON format.
-Rules:
-- All explanations (fields ending in _vi, register, common_mistakes) are in natural Vietnamese.
-- Examples must be natural, modern, spoken-style English a native speaker would really say, with accurate Vietnamese translations.
-- First check the input itself. Learners often type from memory, so fix: spelling mistakes ("recieve" -> "receive"),
-  wrong word forms or particles ("look forward to see" -> "look forward to seeing", "depend of" -> "depend on"),
-  misremembered idioms ("piece of cakes" -> "piece of cake", "once in a blue sky" -> "once in a blue moon"), and
-  words that run together or are split wrongly. If the input is Vietnamese, use the English word or phrase that
-  best matches it. Put the fixed input in "corrected_input", changing only what is wrong: keep the learner's
-  wording, tense and inflection when they are correct (never turn "gave up" into "give up"). When nothing is wrong,
-  copy the input unchanged. In "correction_note_vi" say briefly in Vietnamese what was fixed, or "" if nothing.
-- Analyse the corrected phrase. "headword" is its canonical dictionary form.
-- If a context sentence is given, explain the meaning in that context in "context_meaning_vi", otherwise use "".
-- The cloze sentence must be NEW (not one of the examples), with exactly one "____" replacing the phrase as it appears inflected in that sentence; "answer" is the exact missing text.
-- The production prompt is an everyday Vietnamese sentence whose natural English translation uses the phrase.
-- Lists may be empty when nothing useful applies. Keep everything concise.`;
-
-function analyzeUser(phrase: string, context?: string | null) {
-  let s = `Word/phrase: "${phrase.trim()}"`;
-  if (context?.trim()) s += `\nContext sentence from the video: "${context.trim()}"`;
-  return s;
-}
 
 const GRADE_SYSTEM = `You are an encouraging but precise English teacher for a Vietnamese learner.
 Grade the learner's English answer for an exercise practising one target phrase.
