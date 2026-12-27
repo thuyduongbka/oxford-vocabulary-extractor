@@ -92,16 +92,11 @@ Rules:
 - If a context sentence is given, explain the meaning in that context in "context_meaning_vi", otherwise use "".
 - The cloze sentence must be NEW (not one of the examples), with exactly one "____" replacing the phrase as it appears inflected in that sentence; "answer" is the exact missing text.
 - The production prompt is an everyday Vietnamese sentence whose natural English translation uses the phrase.
-- Lists may be empty when nothing useful applies. Keep everything concise.
-- "suggested_decks": the learner groups words into decks (bộ thẻ) by topic or source. Pick up to 3 of the
-  learner's existing deck names that fit, copied exactly. If none fits, you may suggest ONE new short deck
-  name in Vietnamese for the topic (e.g. "Công việc", "Cảm xúc"). Never suggest a deck that only repeats the
-  word type or CEFR level (the app filters by those already). Use [] when unsure.`;
+- Lists may be empty when nothing useful applies. Keep everything concise.`;
 
-function analyzeUser(phrase: string, context?: string | null, deckNames: string[] = []) {
+function analyzeUser(phrase: string, context?: string | null) {
   let s = `Word/phrase: "${phrase.trim()}"`;
   if (context?.trim()) s += `\nContext sentence from the video: "${context.trim()}"`;
-  s += `\nLearner's decks: ${JSON.stringify(deckNames.slice(0, 50))}`;
   return s;
 }
 
@@ -358,39 +353,18 @@ export async function analyzePhrase(
   settings: Settings,
   phrase: string,
   context?: string | null,
-  deckNames: string[] = [],
-): Promise<{ analysis: Analysis; suggestedDecks: string[]; corrected: string; correctionNote: string }> {
-  const { suggested_decks, corrected_input, correction_note_vi, ...rest } = await call(
+): Promise<{ analysis: Analysis; corrected: string; correctionNote: string }> {
+  const { corrected_input, correction_note_vi, ...rest } = await call(
     settings,
     ANALYZE_SYSTEM,
-    analyzeUser(phrase, context, deckNames),
+    analyzeUser(phrase, context),
     AnalyzeOutputSchema,
   );
   return {
     analysis: AnalysisSchema.parse(rest),
-    suggestedDecks: cleanSuggestions(suggested_decks, deckNames),
     corrected: corrected_input.trim().slice(0, 200),
     correctionNote: correction_note_vi.trim(),
   };
-}
-
-/** Existing names exactly as the user wrote them, plus at most one short new name. */
-function cleanSuggestions(raw: string[], deckNames: string[]): string[] {
-  const byLower = new Map(deckNames.map((n) => [n.toLowerCase(), n]));
-  const out: string[] = [];
-  let newOnes = 0;
-  for (const s of raw) {
-    const name = s.trim();
-    if (!name || name.length > 40) continue;
-    const existing = byLower.get(name.toLowerCase());
-    if (existing) {
-      if (!out.includes(existing)) out.push(existing);
-    } else if (newOnes === 0) {
-      out.push(name);
-      newOnes++;
-    }
-  }
-  return out.slice(0, 4);
 }
 
 export function gradeAnswer(

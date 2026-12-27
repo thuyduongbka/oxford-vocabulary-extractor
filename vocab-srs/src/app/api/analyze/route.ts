@@ -29,27 +29,21 @@ export async function POST(req: NextRequest) {
         reused: true,
       });
     }
-    const [settings, decks] = await Promise.all([store.getSettings(userId), store.listDecks(userId)]);
-    const { analysis, suggestedDecks, corrected, correctionNote } = await analyzePhrase(
-      settings,
-      p,
-      context?.slice(0, 1000),
-      decks.map((d) => d.name),
-    );
+    const settings = await store.getSettings(userId);
+    const { analysis, corrected, correctionNote } = await analyzePhrase(settings, p, context?.slice(0, 1000));
     // a fix that only changes letter case is not worth showing
     if (corrected && corrected.toLowerCase() !== p.toLowerCase()) {
       // the corrected phrase may already be stored, or already be in this notebook
       const same = await store.findSharedByPhrase(corrected);
       return NextResponse.json({
         analysis,
-        suggestedDecks,
         sharedId: same?.id ?? null,
         inNotebook: same ? Boolean(await store.getWord(userId, same.id)) : false,
         reused: false,
         correction: { from: p, to: corrected, note: correctionNote },
       });
     }
-    return NextResponse.json({ analysis, suggestedDecks, sharedId: shared?.id ?? null, inNotebook, reused: false });
+    return NextResponse.json({ analysis, sharedId: shared?.id ?? null, inNotebook, reused: false });
   } catch (e) {
     return jsonError(e, 502);
   }

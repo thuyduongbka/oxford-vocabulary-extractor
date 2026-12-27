@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
       source_url?: string;
       /** existing decks to put the word in */
       deckIds?: string[];
-      /** decks to create first (e.g. an AI suggestion) */
+      /** decks to create first (names the user typed) */
       newDecks?: string[];
     };
     const store = db();

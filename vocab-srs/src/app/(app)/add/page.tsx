@@ -13,7 +13,6 @@ type AnalyzeResp = {
   sharedId: string | null;
   inNotebook: boolean;
   reused: boolean;
-  suggestedDecks?: string[];
   /** The AI fixed what was typed; the phrase box then holds the fixed version. */
   correction?: { from: string; to: string; note: string };
 };
@@ -56,16 +55,6 @@ function AddForm() {
       const r = await api<AnalyzeResp>("/api/analyze", { body: { phrase, context, force } });
       setResult(r);
       if (r.correction) setPhrase(r.correction.to);
-      // pre-select the decks the AI suggested (new names are created on save)
-      const sug = r.suggestedDecks ?? [];
-      if (sug.length) {
-        const known = decks.filter((d) => sug.some((n) => n.toLowerCase() === d.name.toLowerCase()));
-        setDeckIds((ids) => [...new Set([...ids, ...known.map((d) => d.id)])]);
-        setNewDecks((ns) => [
-          ...ns,
-          ...sug.filter((n) => !known.some((d) => d.name.toLowerCase() === n.toLowerCase()) && !ns.includes(n)),
-        ]);
-      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -280,13 +269,12 @@ function AddForm() {
           {!result.inNotebook && (
             <section className="card space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Bộ thẻ {(result.suggestedDecks?.length ?? 0) > 0 && <span className="normal-case">· ✨ AI gợi ý</span>}
+                Bộ thẻ
               </h3>
               <DeckPicker
                 decks={decks}
                 selected={deckIds}
                 newNames={newDecks}
-                suggested={result.suggestedDecks}
                 onChange={(ids, ns) => {
                   setDeckIds(ids);
                   setNewDecks(ns);

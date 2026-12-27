@@ -9,25 +9,21 @@ export interface DeckOption {
 
 /**
  * Chips to choose which decks (bộ thẻ) a word goes in. `newNames` are decks that don't exist yet
- * (typed by the user or suggested by the AI); they are created on save.
+ * (typed by the user); they are created on save.
  */
 export function DeckPicker({
   decks,
   selected,
   newNames,
   onChange,
-  suggested = [],
 }: {
   decks: DeckOption[];
   selected: string[];
   newNames: string[];
   onChange: (selected: string[], newNames: string[]) => void;
-  /** names the AI suggested, marked with ✨ */
-  suggested?: string[];
 }) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
-  const isSuggested = (n: string) => suggested.some((s) => s.toLowerCase() === n.toLowerCase());
 
   function add() {
     const n = name.replace(/\s+/g, " ").trim().slice(0, 40);
@@ -59,7 +55,7 @@ export function DeckPicker({
             onClick={() => onChange(on ? selected.filter((x) => x !== d.id) : [...selected, d.id], newNames)}
           >
             {on ? "✓ " : ""}
-            {isSuggested(d.name) && "✨ "}
+            
             {d.name}
           </button>
         );
@@ -72,7 +68,7 @@ export function DeckPicker({
           onClick={() => onChange(selected, newNames.filter((x) => x !== n))}
           title="Bộ mới, sẽ được tạo khi lưu. Bấm để bỏ."
         >
-          ✓ {isSuggested(n) && "✨ "}
+          ✓ 
           {n} <span className="text-xs opacity-80">(mới)</span>
         </button>
       ))}

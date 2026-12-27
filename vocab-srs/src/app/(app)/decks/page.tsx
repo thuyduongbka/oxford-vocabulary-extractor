@@ -67,7 +67,7 @@ export default function DecksPage() {
           <p className="text-3xl">🗂️</p>
           <p>Chưa có bộ thẻ nào.</p>
           <p className="text-sm">
-            Tạo bộ ở trên, hoặc chọn bộ khi lưu từ: AI sẽ gợi ý bộ phù hợp. Một từ có thể nằm trong nhiều bộ.
+            Tạo bộ ở trên, hoặc chọn bộ khi lưu từ. Một từ có thể nằm trong nhiều bộ.
           </p>
         </div>
       )}
