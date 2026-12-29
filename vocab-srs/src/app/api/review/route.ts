@@ -19,17 +19,28 @@ export async function GET(req: NextRequest) {
     const deck = deckId ? await store.getDeck(deckId) : null;
     if (deckId && deck?.user_id !== userId) return NextResponse.json({ error: "Không tìm thấy bộ thẻ" }, { status: 404 });
     const only = deck ? await store.deckWordIds(deck.id) : undefined;
-    const [cards, summary] = await Promise.all([
-      store.dueCards(userId, now, 200, stats.newRemaining, only),
+    // ?extra=N: N new cards beyond today's limit ("Học thêm")
+    const extra = Math.min(100, Math.max(0, Math.floor(Number(req.nextUrl.searchParams.get("extra")) || 0)));
+    const [cards, summary, due] = await Promise.all([
+      store.dueCards(userId, now, 200, stats.newRemaining + extra, only),
       dueSummary(userId, settings, now, stats),
+      store.countDue(userId, now, only),
     ]);
+    // new cards that are due but held back by the daily limit
+    const newWaiting = Math.max(0, due.new - cards.filter((c) => c.state === 0).length);
     const words = new Map(
       (await store.getWords(userId, [...new Set(cards.map((c) => c.word_id))])).map((w) => [w.id, w]),
     );
     const items = cards
       .filter((c) => words.has(c.word_id))
       .map((card) => ({ card, word: words.get(card.word_id)!, intervals: previewIntervals(card, now) }));
-    return NextResponse.json({ items, summary, deck: deck ? { id: deck.id, name: deck.name } : null });
+    return NextResponse.json({
+      items,
+      summary,
+      newWaiting,
+      newPerDay: settings.newPerDay,
+      deck: deck ? { id: deck.id, name: deck.name } : null,
+    });
   } catch (e) {
     return jsonError(e);
   }

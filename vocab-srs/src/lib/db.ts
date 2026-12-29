@@ -291,7 +291,8 @@ class SupabaseStore implements Store {
     const [reviews, fresh] = await Promise.all([
       this.dueQuery("*", userId, iso, wordIds).neq("state", 0).order("due", { ascending: true }).limit(reviewLimit),
       newLimit > 0
-        ? this.dueQuery("*", userId, iso, wordIds).eq("state", 0).order("due", { ascending: true }).limit(newLimit)
+        ? // newest words first, while the video is still fresh
+          this.dueQuery("*", userId, iso, wordIds).eq("state", 0).order("created_at", { ascending: false }).limit(newLimit)
         : Promise.resolve({ data: [], error: null }),
     ]);
     return [...(this.check(reviews) as unknown as CardRow[]), ...(this.check(fresh) as unknown as CardRow[])];
@@ -554,7 +555,10 @@ class LocalStore implements Store {
     const due = await this.dueLocal(userId, now, wordIds);
     return [
       ...due.filter((c) => c.state !== 0).slice(0, reviewLimit),
-      ...due.filter((c) => c.state === 0).slice(0, Math.max(0, newLimit)),
+      ...due
+        .filter((c) => c.state === 0)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)) // newest words first
+        .slice(0, Math.max(0, newLimit)),
     ];
   }
   async dueWordIds(userId: string, now: Date) {

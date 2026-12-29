@@ -50,22 +50,38 @@ export default function ReviewPage() {
   const deckId = params.get("deck");
   const [deck, setDeck] = useState<{ id: string; name: string } | null>(null);
 
-  const load = useCallback(() => {
-    api<{ items: Item[]; deck: { id: string; name: string } | null; summary: { reviewedToday: number } }>(
-      deckId ? `/api/review?deck=${encodeURIComponent(deckId)}` : "/api/review",
-    )
+  // new cards that are due but held back by the daily limit
+  const [newWaiting, setNewWaiting] = useState(0);
+  const [newPerDay, setNewPerDay] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  /** extra: how many new cards to allow beyond today's limit ("Học thêm") */
+  const load = useCallback((extra = 0) => {
+    const qs = new URLSearchParams();
+    if (deckId) qs.set("deck", deckId);
+    if (extra > 0) qs.set("extra", String(extra));
+    api<{
+      items: Item[];
+      deck: { id: string; name: string } | null;
+      summary: { reviewedToday: number };
+      newWaiting: number;
+      newPerDay: number;
+    }>(`/api/review${qs.size ? `?${qs}` : ""}`)
       .then((r) => {
         setError("");
         setDeck(r.deck);
+        setNewWaiting(r.newWaiting);
+        setNewPerDay(r.newPerDay);
         // the server count already includes this page's answers
         setDoneBefore(Math.max(0, r.summary.reviewedToday - doneRef.current));
         const i = r.items.findIndex((it) => it.card.id === firstCard);
         setQueue(i > 0 ? [r.items[i], ...r.items.slice(0, i), ...r.items.slice(i + 1)] : r.items);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setLoadingMore(false));
   }, [firstCard, deckId]);
 
-  useEffect(load, [load]);
+  useEffect(() => load(), [load]);
 
   // move waiting cards back into the queue once they are due
   useEffect(() => {
@@ -181,12 +197,31 @@ export default function ReviewPage() {
       <div className="card space-y-3 text-center">
         <p className="text-5xl">🎉</p>
         <p className="text-lg font-semibold">{doneCount > 0 ? `Xong! Bạn đã ôn ${doneCount} thẻ.` : "Hiện chưa có thẻ nào cần ôn."}</p>
-        <p className="text-slate-500">Thẻ tiếp theo sẽ đến hạn theo lịch. App sẽ gửi thông báo khi tới giờ ôn.</p>
-        <div className="flex justify-center gap-2">
-          <Link href="/add" className="btn-primary">
+        {newWaiting > 0 ? (
+          <p className="text-slate-500">
+            Còn <b className="text-slate-900">{newWaiting}</b> thẻ mới đang chờ vì mỗi ngày chỉ học {newPerDay} thẻ mới
+            (đổi trong Cài đặt). Muốn học tiếp thì bấm Học thêm.
+          </p>
+        ) : (
+          <p className="text-slate-500">Thẻ tiếp theo sẽ đến hạn theo lịch. App sẽ gửi thông báo khi tới giờ ôn.</p>
+        )}
+        <div className="flex flex-wrap justify-center gap-2">
+          {newWaiting > 0 && (
+            <button
+              className="btn-primary"
+              onClick={() => {
+                setLoadingMore(true);
+                load(10);
+              }}
+              disabled={loadingMore}
+            >
+              {loadingMore ? "Đang tải…" : `Học thêm ${Math.min(10, newWaiting)} thẻ mới`}
+            </button>
+          )}
+          <Link href="/add" className={newWaiting > 0 ? "btn-ghost" : "btn-primary"}>
             Thêm từ mới
           </Link>
-          <button className="btn-ghost" onClick={load}>
+          <button className="btn-ghost" onClick={() => load()}>
             Tải lại
           </button>
         </div>
