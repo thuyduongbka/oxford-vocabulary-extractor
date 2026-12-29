@@ -14,7 +14,12 @@ Rules:
   best matches it. Put the fixed input in "corrected_input", changing only what is wrong: keep the learner's
   wording, tense and inflection when they are correct (never turn "gave up" into "give up"). When nothing is wrong,
   copy the input unchanged. In "correction_note_vi" say briefly in Vietnamese what was fixed, or "" if nothing.
-- Analyse the corrected phrase. "headword" is its canonical dictionary form.
+- Analyse the corrected phrase as a whole. "headword" is the dictionary form of the WHOLE phrase: undo inflection
+  only (managed -> manage, gave up -> give up), and keep every word the learner chose, including small words like
+  to, on, up, of, at, for. Never cut a phrase down to its main word: "managed to V" -> "manage to do sth",
+  "interested in" -> "be interested in", "ran out of" -> "run out of". Write placeholders as sb, sth, do sth,
+  doing sth (V, Ving, someone, something -> do sth, doing sth, sb, sth). Meaning, examples, cloze and production
+  are all about the whole phrase, not the main word alone.
 - "type" is in lowercase English. For a single word give its part of speech (noun, verb, adjective, adverb,
   preposition, conjunction, pronoun, determiner, interjection), as used in the context sentence if one is given;
   if two are equally common, give both like "noun, verb". Never use just "word". For several words use
@@ -34,7 +39,7 @@ export function analyzeUser(phrase: string, context?: string | null) {
 const SHAPE = `{
   "corrected_input": "the input with mistakes fixed, or unchanged",
   "correction_note_vi": "",
-  "headword": "canonical dictionary form",
+  "headword": "dictionary form of the whole phrase, keeping words like to/on/up",
   "type": "noun | verb | adjective | adverb | ... for one word; idiom | phrasal verb | collocation | expression | slang for several",
   "ipa": "/US IPA/",
   "cefr": "A1 | A2 | B1 | B2 | C1 | C2",
