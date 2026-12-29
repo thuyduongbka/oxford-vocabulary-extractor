@@ -195,28 +195,50 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
   const [gradeError, setGradeError] = useState("");
 
   const typing = card.kind !== "recognition";
+  const expected = card.kind === "cloze" ? a.cloze.answer : a.production.answer_en;
+  const exactMatch = typing && typed.trim() !== "" && norm(typed) === norm(expected);
+  // A typed answer that does not match makes "Quên" the Enter default, unless the AI grades it right or almost right.
+  // The rating Enter picks on a typed card: Nhớ when right, Khó when the AI says almost, Quên otherwise.
+  const defaultRating = !typing
+    ? null
+    : exactMatch || grade?.verdict === "correct"
+      ? 3
+      : grade?.verdict === "almost"
+        ? 2
+        : 1;
+  const defaultNote = !typing
+    ? ""
+    : exactMatch
+      ? "Gõ đúng"
+      : grade?.verdict === "correct"
+        ? "AI chấm đúng"
+        : grade?.verdict === "almost"
+          ? "AI chấm gần đúng"
+          : typed.trim()
+            ? "Gõ sai"
+            : "Chưa gõ";
 
   useEffect(() => {
     if (card.kind === "recognition") speak(a.headword);
   }, [card.kind, a.headword]);
 
-  // Keyboard shortcuts on desktop: Space/Enter to reveal, 1-4 to rate.
+  // Keyboard shortcuts on desktop: Space/Enter to reveal, 1-4 to rate, Enter for "Quên" when a typed answer is wrong.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.target as HTMLElement)?.tagName === "TEXTAREA" || (e.target as HTMLElement)?.tagName === "INPUT") return;
       if (!revealed && (e.key === " " || e.key === "Enter")) {
         e.preventDefault();
         setRevealed(true);
+      } else if (revealed && defaultRating && e.key === "Enter" && (e.target as HTMLElement)?.tagName !== "BUTTON") {
+        e.preventDefault();
+        onAnswer(defaultRating);
       } else if (revealed && ["1", "2", "3", "4"].includes(e.key)) {
         onAnswer(Number(e.key));
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, onAnswer]);
-
-  const expected = card.kind === "cloze" ? a.cloze.answer : a.production.answer_en;
-  const exactMatch = typing && typed.trim() !== "" && norm(typed) === norm(expected);
+  }, [revealed, defaultRating, onAnswer]);
 
   function reveal() {
     setRevealed(true);
@@ -377,17 +399,26 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
             Xem đáp án
           </button>
         ) : (
-          <div className="grid grid-cols-4 gap-2 rounded-2xl bg-white/90 p-1 shadow-lg backdrop-blur">
-            {RATINGS.map((r) => (
-              <button
-                key={r.value}
-                onClick={() => onAnswer(r.value)}
-                className={`flex flex-col items-center rounded-xl py-2.5 font-semibold ring-1 ${r.cls}`}
-              >
-                {r.label}
-                <span className="text-xs font-normal opacity-80">{item.intervals[r.value]}</span>
-              </button>
-            ))}
+          <div className="space-y-1 rounded-2xl bg-white/90 p-1 shadow-lg backdrop-blur">
+            <div className="grid grid-cols-4 gap-2">
+              {RATINGS.map((r) => (
+                <button
+                  key={r.value}
+                  onClick={() => onAnswer(r.value)}
+                  className={`flex flex-col items-center rounded-xl py-2.5 font-semibold ${r.cls} ${
+                    r.value === defaultRating ? "ring-2 ring-current" : "ring-1"
+                  }`}
+                >
+                  {r.label}
+                  <span className="text-xs font-normal opacity-80">{item.intervals[r.value]}</span>
+                </button>
+              ))}
+            </div>
+            {defaultRating && (
+              <p className="px-2 pb-1 text-center text-xs text-slate-500">
+                {defaultNote} nên Enter sẽ chọn {RATINGS[defaultRating - 1].label}; vẫn bấm được mức khác.
+              </p>
+            )}
           </div>
         )}
       </div>
