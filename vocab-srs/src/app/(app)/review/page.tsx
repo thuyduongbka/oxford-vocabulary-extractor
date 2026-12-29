@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnalysisView } from "@/components/AnalysisView";
 import { SpeakButton } from "@/components/SpeakButton";
 import { api, speak, youtubeLabel } from "@/lib/client";
@@ -15,10 +15,11 @@ interface Item {
 }
 
 const RATINGS = [
-  { value: 1, label: "Quên", cls: "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100" },
-  { value: 2, label: "Khó", cls: "bg-orange-50 text-orange-700 ring-orange-200 hover:bg-orange-100" },
-  { value: 3, label: "Nhớ", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100" },
-  { value: 4, label: "Dễ", cls: "bg-sky-50 text-sky-700 ring-sky-200 hover:bg-sky-100" },
+  // cls: normal; solid: the rating Enter picks
+  { value: 1, label: "Quên", cls: "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100", solid: "bg-red-600 text-white ring-red-600 hover:bg-red-700" },
+  { value: 2, label: "Khó", cls: "bg-orange-50 text-orange-700 ring-orange-200 hover:bg-orange-100", solid: "bg-orange-500 text-white ring-orange-500 hover:bg-orange-600" },
+  { value: 3, label: "Nhớ", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100", solid: "bg-emerald-600 text-white ring-emerald-600 hover:bg-emerald-700" },
+  { value: 4, label: "Dễ", cls: "bg-sky-50 text-sky-700 ring-sky-200 hover:bg-sky-100", solid: "bg-sky-600 text-white ring-sky-600 hover:bg-sky-700" },
 ];
 
 const KIND_LABEL = {
@@ -36,6 +37,9 @@ export default function ReviewPage() {
   // answered cards in short-term learning: they rejoin the queue when due (FSRS learning steps)
   const [waiting, setWaiting] = useState<Item[]>([]);
   const [doneCount, setDoneCount] = useState(0);
+  // answers made today before this page opened (from the server), for the progress bar
+  const [doneBefore, setDoneBefore] = useState(0);
+  const doneRef = useRef(0); // doneCount, readable inside load()
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -47,12 +51,14 @@ export default function ReviewPage() {
   const [deck, setDeck] = useState<{ id: string; name: string } | null>(null);
 
   const load = useCallback(() => {
-    api<{ items: Item[]; deck: { id: string; name: string } | null }>(
+    api<{ items: Item[]; deck: { id: string; name: string } | null; summary: { reviewedToday: number } }>(
       deckId ? `/api/review?deck=${encodeURIComponent(deckId)}` : "/api/review",
     )
       .then((r) => {
         setError("");
         setDeck(r.deck);
+        // the server count already includes this page's answers
+        setDoneBefore(Math.max(0, r.summary.reviewedToday - doneRef.current));
         const i = r.items.findIndex((it) => it.card.id === firstCard);
         setQueue(i > 0 ? [r.items[i], ...r.items.slice(0, i), ...r.items.slice(i + 1)] : r.items);
       })
@@ -86,6 +92,7 @@ export default function ReviewPage() {
     // Optimistic: move on immediately, sync in the background.
     setQueue((q) => (q ? q.slice(1) : q));
     setDoneCount((n) => n + 1);
+    doneRef.current += 1;
     setToast(`“${item.word.analysis.headword}” gặp lại sau ${item.intervals[rating]}`);
     try {
       const r = await api<{ card: CardRow; intervals: Record<number, string> }>("/api/review", {
@@ -113,6 +120,30 @@ export default function ReviewPage() {
     </p>
   );
 
+  // Today's progress: answers so far out of answers so far + cards left. A card that comes back
+  // (short-term learning) adds one more answer to do, so the total grows.
+  const doneToday = doneBefore + doneCount;
+  const totalToday = doneToday + (queue?.length ?? 0) + waiting.length;
+  const progressEl = totalToday > 0 && (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between text-sm text-slate-500">
+        <span>
+          Hôm nay: <b className="text-slate-900">{doneToday}</b>/{totalToday} lượt
+        </span>
+        <span>
+          còn {queue?.length ?? 0}
+          {waiting.length > 0 && ` · ${waiting.length} chờ quay lại`}
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+        <div
+          className="h-full rounded-full bg-indigo-500 transition-[width] duration-500"
+          style={{ width: `${(doneToday / totalToday) * 100}%` }}
+        />
+      </div>
+    </div>
+  );
+
   if (error && !queue) {
     return <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>;
   }
@@ -123,6 +154,8 @@ export default function ReviewPage() {
     const next = Math.min(...waiting.map((it) => new Date(it.card.due).getTime()));
     const sec = Math.max(0, Math.ceil((next - now) / 1000));
     return (
+      <div className="space-y-4">
+      {progressEl}
       <div className="card space-y-3 text-center">
         {toastEl}
         <p className="text-5xl">⏳</p>
@@ -138,10 +171,13 @@ export default function ReviewPage() {
           Ôn luôn bây giờ
         </button>
       </div>
+      </div>
     );
   }
   if (queue.length === 0) {
     return (
+      <div className="space-y-4">
+      {progressEl}
       <div className="card space-y-3 text-center">
         <p className="text-5xl">🎉</p>
         <p className="text-lg font-semibold">{doneCount > 0 ? `Xong! Bạn đã ôn ${doneCount} thẻ.` : "Hiện chưa có thẻ nào cần ôn."}</p>
@@ -154,6 +190,7 @@ export default function ReviewPage() {
             Tải lại
           </button>
         </div>
+      </div>
       </div>
     );
   }
@@ -171,11 +208,8 @@ export default function ReviewPage() {
           </Link>
         </div>
       )}
-      <div className="flex items-center justify-between text-sm text-slate-500">
-        <span>
-          Còn <b className="text-slate-900">{queue.length}</b> thẻ
-          {waiting.length > 0 && ` · ${waiting.length} chờ quay lại`} · đã ôn {doneCount}
-        </span>
+      {progressEl}
+      <div className="flex justify-end">
         <span className="rounded-full bg-slate-200/70 px-2.5 py-0.5 text-xs font-medium text-slate-600">{KIND_LABEL[item.card.kind]}</span>
       </div>
       {error && <p className="rounded-xl bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
@@ -233,6 +267,8 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
         e.preventDefault();
         onAnswer(defaultRating);
       } else if (revealed && ["1", "2", "3", "4"].includes(e.key)) {
+        // Without this the digit is typed into the next card's input, which takes focus right away.
+        e.preventDefault();
         onAnswer(Number(e.key));
       }
     }
@@ -405,10 +441,11 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
                 <button
                   key={r.value}
                   onClick={() => onAnswer(r.value)}
-                  className={`flex flex-col items-center rounded-xl py-2.5 font-semibold ${r.cls} ${
-                    r.value === defaultRating ? "ring-2 ring-current" : "ring-1"
+                  className={`relative flex flex-col items-center rounded-xl py-2.5 font-semibold ring-1 ${
+                    r.value === defaultRating ? r.solid : r.cls
                   }`}
                 >
+                  <kbd className="absolute left-1.5 top-1 hidden font-mono text-[10px] font-normal opacity-60 sm:block">{r.value}</kbd>
                   {r.label}
                   <span className="text-xs font-normal opacity-80">{item.intervals[r.value]}</span>
                 </button>
