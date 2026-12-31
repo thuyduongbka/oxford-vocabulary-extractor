@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnalysisView } from "@/components/AnalysisView";
 import { SpeakButton } from "@/components/SpeakButton";
 import { api, speak, youtubeLabel } from "@/lib/client";
+import { KIND_LABEL } from "@/lib/kinds";
 import type { CardRow, Grade, Word } from "@/lib/types";
 
 interface Item {
@@ -22,11 +23,75 @@ const RATINGS = [
   { value: 4, label: "Dễ", cls: "bg-sky-50 text-sky-700 ring-sky-200 hover:bg-sky-100", solid: "bg-sky-600 text-white ring-sky-600 hover:bg-sky-700" },
 ];
 
-const KIND_LABEL = {
-  recognition: "Nhớ nghĩa",
-  cloze: "Điền vào chỗ trống",
-  production: "Dịch sang tiếng Anh",
-} as const;
+/**
+ * The sentence a dictation or word-order card uses this time: the one from the video, then the
+ * AI's examples. It moves to the next one on every review, so the card is not learned by heart.
+ * Word order skips sentences over 16 words while shorter ones exist.
+ */
+function pickSentence(word: Word, card: CardRow): { en: string; vi: string } {
+  const a = word.analysis;
+  let list = [...(word.context?.trim() ? [{ en: word.context.trim(), vi: "" }] : []), ...a.examples.filter((e) => e.en.trim())];
+  if (card.kind === "order") {
+    const short = list.filter((e) => e.en.split(/\s+/).length <= 16);
+    if (short.length) list = short;
+  }
+  if (list.length === 0) return { en: a.cloze.sentence.replace(/_{2,}/, a.cloze.answer), vi: a.cloze.hint_vi };
+  // dictation and order start at different examples, so one word's two cards differ
+  return list[(card.fsrs.reps + (card.kind === "order" ? 1 : 0)) % list.length];
+}
+
+/**
+ * The headword as it is said: without the placeholders a dictionary form carries
+ * ("manage to do sth" -> "manage to", "give sb a hand" -> "give a hand").
+ */
+function bareHeadword(headword: string) {
+  const bare = headword
+    .replace(/\b(do sth|doing sth|sb|sth|somebody|someone|something)\b(?!['’])/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return bare || headword;
+}
+
+/** Words in a random order that is not the original one (seeded, so a re-render keeps it). */
+function shuffled(words: string[], seedText: string): number[] {
+  let seed = [...seedText].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32;
+  const idx = words.map((_, i) => i);
+  for (let tries = 0; tries < 5; tries++) {
+    for (let i = idx.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [idx[i], idx[j]] = [idx[j], idx[i]];
+    }
+    if (idx.some((v, i) => words[v] !== words[i])) break;
+  }
+  return idx;
+}
+
+/**
+ * Word-by-word comparison of an answer with the expected sentence: each expected word is marked
+ * found or missing (longest common subsequence, ignoring case and punctuation).
+ */
+function diffWords(expected: string, given: string): { word: string; ok: boolean }[] {
+  const e = expected.split(/\s+/).filter(Boolean);
+  const g = norm(given).split(" ").filter(Boolean);
+  const ek = e.map((w) => norm(w));
+  const L = Array.from({ length: e.length + 1 }, () => new Array<number>(g.length + 1).fill(0));
+  for (let i = e.length - 1; i >= 0; i--)
+    for (let j = g.length - 1; j >= 0; j--)
+      L[i][j] = ek[i] === g[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out: { word: string; ok: boolean }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < e.length) {
+    if (j < g.length && ek[i] === g[j]) {
+      out.push({ word: e[i], ok: true });
+      i++;
+      j++;
+    } else if (j < g.length && L[i][j + 1] >= L[i + 1][j]) j++;
+    else out.push({ word: e[i++], ok: ek[i - 1] === "" });
+  }
+  return out;
+}
 
 function norm(s: string) {
   return s.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
@@ -276,9 +341,24 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
   const [gradeError, setGradeError] = useState("");
 
   const typing = card.kind !== "recognition";
-  const expected = card.kind === "cloze" ? a.cloze.answer : a.production.answer_en;
-  const exactMatch = typing && typed.trim() !== "" && norm(typed) === norm(expected);
-  // A typed answer that does not match makes "Quên" the Enter default, unless the AI grades it right or almost right.
+  // dictation and order: an example sentence; order: its words, shuffled, and the ones picked so far
+  const sentence = useMemo(() => pickSentence(word, card), [word, card]);
+  const tokens = useMemo(() => sentence.en.split(/\s+/).filter(Boolean), [sentence]);
+  const order = useMemo(() => shuffled(tokens, card.id + card.fsrs.reps), [tokens, card.id, card.fsrs.reps]);
+  const [picked, setPicked] = useState<number[]>([]);
+  // listening cards: dictation plays a whole sentence, listen only the word (shown with its IPA)
+  const listening = card.kind === "dictation" || card.kind === "listen";
+  const wordOnly = card.kind === "listen";
+  const isOrder = card.kind === "order";
+  const heard = wordOnly ? { en: bareHeadword(a.headword), vi: "" } : sentence;
+  const fullAnswer = card.kind === "cloze" ? a.cloze.sentence.replace(/_{2,}/, a.cloze.answer) : heard.en;
+  const expected = card.kind === "cloze" ? a.cloze.answer : fullAnswer;
+  // what the learner answered: typed text, or the picked words in order
+  const given = isOrder ? picked.map((i) => tokens[i]).join(" ") : typed;
+  const exactMatch = typing && given.trim() !== "" && norm(given) === norm(expected);
+  // AI grading is for the cloze answer; the other typed cards have one exact answer, shown word by word
+  const canAskAI = card.kind === "cloze";
+  const showDiff = (listening || isOrder) && given.trim() !== "" && !exactMatch;
   // The rating Enter picks on a typed card: Nhớ when right, Khó when the AI says almost, Quên otherwise.
   const defaultRating = !typing
     ? null
@@ -295,19 +375,46 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
         ? "AI chấm đúng"
         : grade?.verdict === "almost"
           ? "AI chấm gần đúng"
-          : typed.trim()
-            ? "Gõ sai"
-            : "Chưa gõ";
+          : given.trim()
+            ? isOrder
+              ? "Xếp sai"
+              : "Gõ sai"
+            : isOrder
+              ? "Chưa xếp"
+              : "Chưa gõ";
 
   useEffect(() => {
     if (card.kind === "recognition") speak(a.headword);
-  }, [card.kind, a.headword]);
+    if (listening) speak(heard.en, wordOnly ? 0.8 : 0.9);
+  }, [card.kind, a.headword, heard.en, listening, wordOnly]);
 
-  // Keyboard shortcuts on desktop: Space/Enter to reveal, 1-4 to rate, Enter for "Quên" when a typed answer is wrong.
+  // What Ctrl+Space plays: the word or dictation audio, or the answer once shown (never the answer before)
+  const replayText =
+    card.kind === "recognition" ? a.headword : listening ? heard.en : revealed ? fullAnswer : "";
+  const lastReplay = useRef(0);
+  const replay = useCallback(() => {
+    if (!replayText) return;
+    // a second press soon after plays it slowly
+    const slow = Date.now() - lastReplay.current < 4000;
+    lastReplay.current = slow ? 0 : Date.now();
+    speak(replayText, slow ? 0.55 : wordOnly ? 0.8 : 0.9);
+  }, [replayText, wordOnly]);
+
+  // Keyboard shortcuts on desktop: Space/Enter to reveal, 1-4 to rate, Enter for "Quên" when a typed answer is wrong,
+  // Ctrl+Space to hear it again (also while typing).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.ctrlKey && e.code === "Space") {
+        e.preventDefault();
+        replay();
+        return;
+      }
       if ((e.target as HTMLElement)?.tagName === "TEXTAREA" || (e.target as HTMLElement)?.tagName === "INPUT") return;
-      if (!revealed && (e.key === " " || e.key === "Enter")) {
+      if (!revealed && isOrder && e.key === "Backspace") {
+        // word order: take back the last word picked
+        e.preventDefault();
+        setPicked((p) => p.slice(0, -1));
+      } else if (!revealed && (e.key === " " || e.key === "Enter")) {
         e.preventDefault();
         setRevealed(true);
       } else if (revealed && defaultRating && e.key === "Enter" && (e.target as HTMLElement)?.tagName !== "BUTTON") {
@@ -321,22 +428,18 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, defaultRating, onAnswer]);
+  }, [revealed, defaultRating, onAnswer, replay, isOrder]);
 
   function reveal() {
     setRevealed(true);
-    if (card.kind === "cloze") speak(a.cloze.sentence.replace(/_{2,}/, a.cloze.answer));
-    if (card.kind === "production") speak(a.production.answer_en);
+    if (card.kind !== "recognition" && !listening) speak(fullAnswer);
   }
 
   async function askAI() {
     setGrading(true);
     setGradeError("");
     try {
-      const task =
-        card.kind === "cloze"
-          ? `Fill in the blank: ${a.cloze.sentence}`
-          : `Translate into English using the target phrase: ${a.production.prompt_vi}`;
+      const task = `Fill in the blank: ${a.cloze.sentence}`;
       const r = await api<{ grade: Grade }>("/api/grade", {
         body: { phrase: a.headword, task, expected, answer: typed },
       });
@@ -383,19 +486,77 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
           </div>
         )}
 
-        {card.kind === "production" && (
-          <div className="space-y-2 py-2">
-            <p className="text-sm text-slate-500">Dịch sang tiếng Anh, dùng cụm đã học:</p>
-            <p className="text-xl font-medium leading-relaxed">{a.production.prompt_vi}</p>
-            <p className="text-sm text-slate-400">Gợi ý: {a.headword.split(" ").map((w, i) => (i === 0 ? w : w[0] + "…")).join(" ")}</p>
+        {listening && (
+          <div className="space-y-3 py-2 text-center">
+            {wordOnly ? (
+              <>
+                <p className="text-sm text-slate-500">Nghe, nhìn phiên âm rồi gõ lại từ:</p>
+                {a.ipa && <p className="font-mono text-2xl text-slate-800">{a.ipa}</p>}
+              </>
+            ) : (
+              <p className="text-sm text-slate-500">Nghe rồi gõ lại cả câu (có cụm “{a.headword}”):</p>
+            )}
+            <div className="flex justify-center gap-2">
+              <button className="btn-primary px-5" onClick={() => speak(heard.en, wordOnly ? 0.8 : 0.9)}>
+                🔊 Nghe
+              </button>
+              <button className="btn-ghost px-5" onClick={() => speak(heard.en, 0.55)}>
+                🐢 Nghe chậm
+              </button>
+            </div>
+            <p className="hidden text-xs text-slate-400 sm:block">
+              <kbd className="rounded bg-slate-100 px-1 font-mono">Ctrl</kbd> + <kbd className="rounded bg-slate-100 px-1 font-mono">Space</kbd>{" "}
+              để nghe lại, bấm thêm lần nữa để nghe chậm
+            </p>
+            {revealed && heard.vi && <p className="text-slate-500">🇻🇳 {heard.vi}</p>}
           </div>
         )}
 
-        {typing && (
+        {isOrder && (
+          <div className="space-y-3 py-2">
+            <p className="text-sm text-slate-500">
+              Bấm các từ theo đúng thứ tự để thành câu:
+              <span className="hidden text-xs text-slate-400 sm:inline"> (<kbd className="rounded bg-slate-100 px-1 font-mono">Backspace</kbd> gỡ từ vừa chọn)</span>
+            </p>
+            {sentence.vi && <p className="text-slate-600">🇻🇳 {sentence.vi}</p>}
+            <div className="flex min-h-12 flex-wrap gap-1.5 rounded-xl border-2 border-dashed border-slate-200 p-2">
+              {picked.length === 0 && <span className="self-center px-1 text-sm text-slate-400">Câu của bạn hiện ở đây</span>}
+              {picked.map((i, k) => (
+                <button
+                  key={`p-${i}`}
+                  disabled={revealed}
+                  onClick={() => setPicked((p) => p.filter((_, x) => x !== k))}
+                  className="rounded-lg bg-indigo-600 px-2.5 py-1 font-medium text-white disabled:opacity-90"
+                >
+                  {tokens[i]}
+                </button>
+              ))}
+            </div>
+            {!revealed && (
+              <div className="flex flex-wrap gap-1.5">
+                {order
+                  .filter((i) => !picked.includes(i))
+                  .map((i) => (
+                    <button
+                      key={`t-${i}`}
+                      onClick={() => setPicked((p) => [...p, i])}
+                      className="rounded-lg bg-white px-2.5 py-1 font-medium text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50"
+                    >
+                      {tokens[i]}
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {typing && card.kind !== "order" && (
           <textarea
             className="input resize-none"
-            rows={card.kind === "production" ? 3 : 1}
-            placeholder={card.kind === "cloze" ? "Gõ phần còn thiếu…" : "Gõ câu tiếng Anh của bạn…"}
+            rows={card.kind === "dictation" ? 2 : 1}
+            placeholder={
+              card.kind === "cloze" ? "Gõ phần còn thiếu…" : wordOnly ? "Gõ từ bạn nghe được…" : "Gõ lại câu bạn nghe được…"
+            }
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
@@ -415,18 +576,29 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
           <div className="space-y-4 border-t border-slate-100 pt-4">
             {typing && (
               <div className="space-y-2">
-                {typed.trim() && (
+                {given.trim() && (
                   <p className={exactMatch ? "font-semibold text-emerald-700" : "text-slate-600"}>
-                    {exactMatch ? "✓ Chính xác!" : <>Bạn viết: <span className="font-medium text-slate-900">{typed}</span></>}
+                    {exactMatch ? "✓ Chính xác!" : <>Bạn {isOrder ? "xếp" : "viết"}: <span className="font-medium text-slate-900">{given}</span></>}
                   </p>
                 )}
                 <div className="flex items-start gap-1 rounded-xl bg-emerald-50 px-3 py-2">
                   <p className="flex-1 font-medium text-emerald-900">
-                    {card.kind === "cloze" ? a.cloze.sentence.replace(/_{2,}/, a.cloze.answer) : a.production.answer_en}
+                    {showDiff
+                      ? // words the answer missed or got wrong are marked
+                        diffWords(fullAnswer, given).map((d, k) => (
+                          <span key={k}>
+                            {k > 0 && " "}
+                            <span className={d.ok ? "" : "rounded bg-amber-200 px-0.5 text-amber-950"}>{d.word}</span>
+                          </span>
+                        ))
+                      : fullAnswer}
                   </p>
-                  <SpeakButton text={card.kind === "cloze" ? a.cloze.sentence.replace(/_{2,}/, a.cloze.answer) : a.production.answer_en} />
+                  <SpeakButton text={fullAnswer} />
                 </div>
-                {typed.trim() && !exactMatch && !grade && (
+                {showDiff && (
+                  <p className="text-xs text-slate-500">Chữ tô vàng là chỗ bạn {isOrder ? "xếp sai" : "nghe sót hoặc gõ sai"}.</p>
+                )}
+                {canAskAI && given.trim() && !exactMatch && !grade && (
                   <button className="btn-ghost w-full text-sm" onClick={askAI} disabled={grading}>
                     {grading ? "AI đang chấm…" : "🤖 Nhờ AI chấm câu của tôi"}
                   </button>

@@ -34,13 +34,19 @@ export function fromFsrsState(s: FsrsState): Card {
 }
 
 /**
- * Each saved phrase becomes three cards. The harder card types are released later
- * so you don't meet the same phrase three times on the first day.
+ * Each saved phrase becomes one card per type. The harder types are released later
+ * so you don't meet the same phrase several times on the first day.
  */
-const KIND_DELAY_DAYS: Record<CardKind, number> = { recognition: 0, cloze: 1, production: 3 };
+export const KIND_DELAY_DAYS: Record<CardKind, number> = { recognition: 0, listen: 1, cloze: 1, dictation: 2, order: 3 };
 
-export function newCardsForWord(userId: string, wordId: string, now = new Date()): CardRow[] {
-  return (Object.keys(KIND_DELAY_DAYS) as CardKind[]).map((kind) => {
+/** `kinds`: only these types (to add a new type to an older word); `now`: when the word was saved. */
+export function newCardsForWord(
+  userId: string,
+  wordId: string,
+  now = new Date(),
+  kinds = Object.keys(KIND_DELAY_DAYS) as CardKind[],
+): CardRow[] {
+  return kinds.map((kind) => {
     const due = new Date(now.getTime() + KIND_DELAY_DAYS[kind] * 86_400_000);
     const c = createEmptyCard(due);
     return {

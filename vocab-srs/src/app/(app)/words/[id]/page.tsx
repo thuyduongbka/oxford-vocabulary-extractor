@@ -5,9 +5,9 @@ import { useCallback, useEffect, useState } from "react";
 import { AnalysisView } from "@/components/AnalysisView";
 import { DeckPicker, type DeckOption } from "@/components/DeckPicker";
 import { api } from "@/lib/client";
+import { KIND_LABEL } from "@/lib/kinds";
 import type { CardRow, Word } from "@/lib/types";
 
-const KIND = { recognition: "Nhớ nghĩa", cloze: "Điền chỗ trống", production: "Dịch sang Anh" } as const;
 const STATE = ["Mới", "Đang học", "Ôn tập", "Học lại"];
 
 function dueText(iso: string) {
@@ -129,7 +129,7 @@ export default function WordDetailPage() {
           <ul className="space-y-1 text-sm">
             {cards.map((c) => (
               <li key={c.id} className="flex justify-between">
-                <span>{KIND[c.kind]}</span>
+                <span>{KIND_LABEL[c.kind]}</span>
                 <span className="text-slate-500">
                   {STATE[c.state]} · {dueText(c.due)}
                   {c.fsrs.reps > 0 && ` · đã ôn ${c.fsrs.reps} lần`}

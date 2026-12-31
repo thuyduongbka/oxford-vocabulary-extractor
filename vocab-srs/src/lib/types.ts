@@ -38,12 +38,6 @@ export const AnalysisSchema = z.object({
       hint_vi: z.string().describe("Vietnamese translation of the full sentence"),
     })
     .describe("Fill-in-the-blank exercise"),
-  production: z
-    .object({
-      prompt_vi: z.string().describe("A Vietnamese sentence the learner should translate using the phrase"),
-      answer_en: z.string().describe("A model English translation using the phrase"),
-    })
-    .describe("Vietnamese -> English production exercise"),
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
 
@@ -69,7 +63,7 @@ export type Grade = z.infer<typeof GradeSchema>;
 
 // ---------- Stored data ----------
 
-export type CardKind = "recognition" | "cloze" | "production";
+export type CardKind = "recognition" | "cloze" | "dictation" | "listen" | "order";
 
 export interface User {
   id: string;
@@ -189,6 +183,8 @@ export interface Settings {
   lastWordSlot?: string;
   /** Recently pushed word ids, newest first, so the same word doesn't come back too soon. */
   recentWordIds?: string[];
+  /** 2 once dictation, listen and order cards were added to the words saved before those types existed */
+  cardKinds?: number;
 
   /** Shown at the top of the study report and its shared link (never the email). */
   displayName?: string;

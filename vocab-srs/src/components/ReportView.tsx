@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/client";
 import type { Mastery, Report } from "@/lib/report";
-import type { CardKind } from "@/lib/types";
+import { CARD_KINDS, KIND_LABEL } from "@/lib/kinds";
 
 export const RANGES = [
   { days: 7, label: "7 ngày" },
@@ -44,11 +44,7 @@ const MASTERY: { id: Mastery; label: string; color: string; hint: string }[] = [
   { id: "mature", label: "Thuộc lâu", color: "#3730a3", hint: "nhớ được từ 3 tuần trở lên" },
 ];
 
-const KINDS: { id: CardKind; label: string }[] = [
-  { id: "recognition", label: "Nhận biết nghĩa" },
-  { id: "cloze", label: "Điền vào chỗ trống" },
-  { id: "production", label: "Tự viết câu" },
-];
+const KINDS = CARD_KINDS.map((id) => ({ id, label: KIND_LABEL[id] }));
 
 const WEEKDAY = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 function dayLabel(date: string, long = false) {

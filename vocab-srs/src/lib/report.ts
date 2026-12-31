@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import { CARD_KINDS } from "./kinds";
 import { startOfDayIn } from "./time";
 import type { CardKind, CardRow, Settings } from "./types";
 
@@ -66,11 +67,10 @@ export async function buildReport(userId: string, settings: Settings, days: numb
   const dates = Array.from({ length: days }, (_, k) => dateAt(k - days + 1));
   const daily = new Map(dates.map((d) => [d, { date: d, reviews: 0, forgot: 0, added: 0 }]));
   const kindOf = new Map(cards.map((c) => [c.id, c.kind]));
-  const byKind = {
-    recognition: { reviews: 0, ok: 0 },
-    cloze: { reviews: 0, ok: 0 },
-    production: { reviews: 0, ok: 0 },
-  } satisfies Record<CardKind, { reviews: number; ok: number }>;
+  const byKind = Object.fromEntries(CARD_KINDS.map((k) => [k, { reviews: 0, ok: 0 }])) as Record<
+    CardKind,
+    { reviews: number; ok: number }
+  >;
   let reviews = 0;
   let ok = 0;
   const started = new Set<string>();

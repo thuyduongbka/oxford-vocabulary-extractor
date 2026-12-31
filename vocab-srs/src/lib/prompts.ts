@@ -18,7 +18,7 @@ Rules:
   only (managed -> manage, gave up -> give up), and keep every word the learner chose, including small words like
   to, on, up, of, at, for. Never cut a phrase down to its main word: "managed to V" -> "manage to do sth",
   "interested in" -> "be interested in", "ran out of" -> "run out of". Write placeholders as sb, sth, do sth,
-  doing sth (V, Ving, someone, something -> do sth, doing sth, sb, sth). Meaning, examples, cloze and production
+  doing sth (V, Ving, someone, something -> do sth, doing sth, sb, sth). Meaning, examples and cloze
   are all about the whole phrase, not the main word alone.
 - "type" is in lowercase English. For a single word give its part of speech (noun, verb, adjective, adverb,
   preposition, conjunction, pronoun, determiner, interjection), as used in the context sentence if one is given;
@@ -26,7 +26,6 @@ Rules:
   idiom, phrasal verb, collocation, expression or slang.
 - If a context sentence is given, explain the meaning in that context in "context_meaning_vi", otherwise use "".
 - The cloze sentence must be NEW (not one of the examples), with exactly one "____" replacing the phrase as it appears inflected in that sentence; "answer" is the exact missing text.
-- The production prompt is an everyday Vietnamese sentence whose natural English translation uses the phrase.
 - Lists may be empty when nothing useful applies. Keep everything concise.`;
 
 export function analyzeUser(phrase: string, context?: string | null) {
@@ -56,8 +55,7 @@ const SHAPE = `{
   "common_mistakes": ["lỗi hay gặp, giải thích bằng tiếng Việt"],
   "related_forms": [],
   "memory_tip_vi": "mẹo nhớ",
-  "cloze": { "sentence": "new sentence with ____", "answer": "text that fills ____", "hint_vi": "dịch cả câu" },
-  "production": { "prompt_vi": "câu tiếng Việt để dịch", "answer_en": "model English answer" }
+  "cloze": { "sentence": "new sentence with ____", "answer": "text that fills ____", "hint_vi": "dịch cả câu" }
 }`;
 
 /** One prompt to paste into ChatGPT, Gemini or Claude when every API key fails. */
@@ -91,7 +89,6 @@ const EMPTY: Analysis & { corrected_input: string; correction_note_vi: string } 
   related_forms: [],
   memory_tip_vi: "",
   cloze: { sentence: "", answer: "", hint_vi: "" },
-  production: { prompt_vi: "", answer_en: "" },
 };
 
 /**
@@ -115,7 +112,6 @@ export function parseManualAnalysis(text: string) {
     ...EMPTY,
     ...r,
     cloze: { ...EMPTY.cloze, ...obj(r.cloze) },
-    production: { ...EMPTY.production, ...obj(r.production) },
   };
   for (const k of Object.keys(EMPTY) as (keyof typeof EMPTY)[]) {
     if (filled[k] === null) (filled as Record<string, unknown>)[k] = EMPTY[k];

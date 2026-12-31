@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Rating, type Grade } from "ts-fsrs";
 import { jsonError, requireUser } from "@/lib/auth";
+import { ensureCardKinds } from "@/lib/cards";
 import { db } from "@/lib/db";
 import { deckTreeWordIds } from "@/lib/decks";
 import { dueSummary, todayStats } from "@/lib/queue";
@@ -13,6 +14,7 @@ export async function GET(req: NextRequest) {
   try {
     const store = db();
     const settings = await store.getSettings(userId);
+    await ensureCardKinds(userId, settings);
     const now = new Date();
     const stats = await todayStats(userId, settings, now);
     // ?deck=<id>: only the words of that deck and its sub-decks (same schedule and daily new-card limit)

@@ -67,6 +67,8 @@ export interface Store {
   removeFromNotebook(userId: string, wordId: string): Promise<void>;
 
   listCardsForWord(userId: string, wordId: string): Promise<CardRow[]>;
+  /** New cards for words already in the notebook (a card type added later); a type the word already has is skipped. */
+  addCards(cards: CardRow[]): Promise<void>;
   getCard(userId: string, id: string): Promise<CardRow | null>;
   /** Cards due at `now`, optionally only for some words. `newLimit` caps New (state 0) cards. */
   dueCards(userId: string, now: Date, reviewLimit: number, newLimit: number, wordIds?: string[]): Promise<CardRow[]>;
@@ -278,6 +280,16 @@ class SupabaseStore implements Store {
     }
   }
 
+  async addCards(cards: CardRow[]) {
+    // a card the word already has (another request added it first) is skipped
+    for (let i = 0; i < cards.length; i += 500) {
+      this.check(
+        await this.sb
+          .from("cards")
+          .upsert(cards.slice(i, i + 500), { onConflict: "user_id,word_id,kind", ignoreDuplicates: true }),
+      );
+    }
+  }
   async listCardsForWord(userId: string, wordId: string) {
     return this.check(
       await this.sb.from("cards").select("*").eq("user_id", userId).eq("word_id", wordId),
@@ -462,7 +474,14 @@ class LocalStore implements Store {
 
   private async read(): Promise<LocalData> {
     try {
-      return JSON.parse(await fs.readFile(this.file, "utf8")) as LocalData;
+      const d = JSON.parse(await fs.readFile(this.file, "utf8")) as LocalData;
+      // like migration 0005: the translation cards (production) are gone, with their history
+      const gone = new Set(d.cards.filter((c) => (c.kind as string) === "production").map((c) => c.id));
+      if (gone.size) {
+        d.cards = d.cards.filter((c) => !gone.has(c.id));
+        d.logs = d.logs.filter((l) => !gone.has(l.card_id));
+      }
+      return d;
     } catch {
       return { users: [], settings: {}, shared: [], userWords: [], cards: [], logs: [], push: [] };
     }
@@ -571,6 +590,13 @@ class LocalStore implements Store {
     });
   }
 
+  async addCards(cards: CardRow[]) {
+    await this.mutate((d) => {
+      const key = (c: CardRow) => `${c.user_id}:${c.word_id}:${c.kind}`;
+      const have = new Set(d.cards.map(key));
+      d.cards.push(...cards.filter((c) => !have.has(key(c))));
+    });
+  }
   async listCardsForWord(userId: string, wordId: string) {
     return (await this.read()).cards.filter((c) => c.user_id === userId && c.word_id === wordId);
   }
