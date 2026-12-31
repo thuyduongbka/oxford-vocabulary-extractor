@@ -39,7 +39,7 @@ export default function SharedReportPage() {
       </header>
       <main className="mx-auto w-full max-w-2xl space-y-5 px-4 pb-12 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-bold">Báo cáo học tập</h1>
+          <h1 className="text-xl font-bold">Báo cáo học tập{r?.learner.name ? ` của ${r.learner.name}` : ""}</h1>
           {!error && <RangeSwitch days={days} onChange={setDays} />}
         </div>
         {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>}

@@ -69,6 +69,8 @@ interface SettingsPatch {
   wordEveryHours?: number;
   wordFrom?: string;
   wordTo?: string;
+  displayName?: string;
+  bio?: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -94,6 +96,8 @@ export async function POST(req: NextRequest) {
     }
     if (typeof patch.wordFrom === "string" && parseTime(patch.wordFrom) !== null) s.wordFrom = patch.wordFrom;
     if (typeof patch.wordTo === "string" && parseTime(patch.wordTo) !== null) s.wordTo = patch.wordTo;
+    if (typeof patch.displayName === "string") s.displayName = patch.displayName.replace(/\s+/g, " ").trim().slice(0, 60);
+    if (typeof patch.bio === "string") s.bio = patch.bio.replace(/\s+/g, " ").trim().slice(0, 160);
     if (typeof patch.timezone === "string" && patch.timezone.trim()) {
       try {
         new Intl.DateTimeFormat("en-US", { timeZone: patch.timezone.trim() });

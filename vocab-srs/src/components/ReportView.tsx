@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { api } from "@/lib/client";
 import type { Mastery, Report } from "@/lib/report";
 import type { CardKind } from "@/lib/types";
 
@@ -60,9 +61,19 @@ function dayLabel(date: string, long = false) {
  * A study report: the owner's own page and the shared read-only link both show this.
  * linkWords: the hardest words link to the notebook (only the owner can open them).
  */
-export function ReportView({ r, linkWords }: { r: Report; linkWords: boolean }) {
+export function ReportView({
+  r,
+  linkWords,
+  onLearnerSaved,
+}: {
+  r: Report;
+  linkWords: boolean;
+  /** the owner's page: the name and intro can be edited; saves them and passes the new values */
+  onLearnerSaved?: (learner: Report["learner"]) => void;
+}) {
   return (
     <>
+      <LearnerCard learner={r.learner} onSaved={onLearnerSaved} />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile
           label="Chuỗi ngày học"
@@ -141,6 +152,104 @@ export function ReportView({ r, linkWords }: { r: Report; linkWords: boolean }) 
         </section>
       )}
     </>
+  );
+}
+
+function sinceLabel(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${d}/${m}/${y}`;
+}
+
+/** Who the report is about. On the owner's page the name and intro can be edited. */
+function LearnerCard({
+  learner,
+  onSaved,
+}: {
+  learner: Report["learner"];
+  onSaved?: (learner: Report["learner"]) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(learner.name);
+  const [bio, setBio] = useState(learner.bio);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ settings: { displayName?: string; bio?: string } }>("/api/settings", {
+        body: { displayName: name, bio },
+      });
+      onSaved?.({ ...learner, name: r.settings.displayName ?? "", bio: r.settings.bio ?? "" });
+      setEditing(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (editing) {
+    return (
+      <section className="card space-y-3">
+        <label className="block space-y-1">
+          <span className="text-sm font-medium text-slate-700">Tên hiển thị</span>
+          <input className="input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ví dụ: Minh Hoà" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-sm font-medium text-slate-700">Giới thiệu ngắn</span>
+          <input
+            className="input"
+            maxLength={160}
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            placeholder="Ví dụ: Mục tiêu IELTS 6.5, học 20 phút mỗi tối"
+          />
+        </label>
+        <p className="text-xs text-slate-500">Hiện ở đầu báo cáo và trên link chia sẻ. Email của bạn không bao giờ hiện.</p>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex gap-2">
+          <button className="btn-primary text-sm" onClick={save} disabled={busy}>
+            {busy ? "Đang lưu…" : "Lưu"}
+          </button>
+          <button
+            className="btn-ghost text-sm"
+            onClick={() => {
+              setName(learner.name);
+              setBio(learner.bio);
+              setEditing(false);
+            }}
+          >
+            Huỷ
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const shownName = learner.name || (onSaved ? "Chưa đặt tên" : "Người học");
+  const facts = [
+    learner.since && `Bắt đầu học từ ${sinceLabel(learner.since)}`,
+    `${learner.words} từ trong sổ`,
+  ].filter(Boolean);
+
+  return (
+    <section className="card flex items-center gap-4">
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-lg font-bold text-indigo-700">
+        {(learner.name || "?").trim().charAt(0).toUpperCase()}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={`font-semibold ${learner.name ? "text-slate-900" : "text-slate-400"}`}>{shownName}</p>
+        {learner.bio && <p className="text-sm text-slate-600">{learner.bio}</p>}
+        <p className="text-xs text-slate-500">{facts.join(" · ")}</p>
+      </div>
+      {onSaved && (
+        <button className="btn-ghost shrink-0 px-3 py-1.5 text-sm" onClick={() => setEditing(true)}>
+          Sửa
+        </button>
+      )}
+    </section>
   );
 }
 

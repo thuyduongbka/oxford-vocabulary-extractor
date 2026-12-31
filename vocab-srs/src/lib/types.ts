@@ -187,6 +187,11 @@ export interface Settings {
   lastWordSlot?: string;
   /** Recently pushed word ids, newest first, so the same word doesn't come back too soon. */
   recentWordIds?: string[];
+
+  /** Shown at the top of the study report and its shared link (never the email). */
+  displayName?: string;
+  /** A short line under the name, e.g. a goal. */
+  bio?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

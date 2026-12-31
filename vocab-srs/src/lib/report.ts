@@ -12,6 +12,8 @@ const MATURE_DAYS = 21;
 export type Mastery = "new" | "learning" | "known" | "mature";
 
 export interface Report {
+  /** Who the report is about: what the learner chose to show, never the email. */
+  learner: { name: string; bio: string; since: string | null; words: number };
   days: number;
   streak: { current: number; best: number; studiedToday: boolean };
   totals: { reviews: number; studyDays: number; accuracy: number | null; wordsAdded: number; cardsStarted: number };
@@ -40,10 +42,11 @@ export async function buildReport(userId: string, settings: Settings, days: numb
 
   // a year of history for the streaks; the chosen range is a slice of it
   const store = db();
-  const [logs, cards, words] = await Promise.all([
+  const [logs, cards, words, user] = await Promise.all([
     store.reviewsSince(userId, new Date(today0 - 365 * DAY)),
     store.listCards(userId),
     store.listWords(userId),
+    store.getUser(userId),
   ]);
 
   // --- streaks (days with at least one review) ---
@@ -130,6 +133,12 @@ export async function buildReport(userId: string, settings: Settings, days: numb
   }
 
   return {
+    learner: {
+      name: settings.displayName ?? "",
+      bio: settings.bio ?? "",
+      since: user ? dayOf(user.created_at) : null,
+      words: words.length,
+    },
     days,
     streak: { current, best, studiedToday },
     totals: { reviews, studyDays: dates.filter((d) => studied.has(d)).length, accuracy: pct(ok, reviews), wordsAdded, cardsStarted: started.size },

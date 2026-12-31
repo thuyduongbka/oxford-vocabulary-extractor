@@ -33,7 +33,9 @@ export default function ReportPage() {
 
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>}
       {!r && !error && <p className="text-slate-500">Đang tải…</p>}
-      {r && <ReportView r={r} linkWords />}
+      {r && (
+        <ReportView r={r} linkWords onLearnerSaved={(learner) => setReport((x) => (x ? { ...x, learner } : x))} />
+      )}
     </div>
   );
 }
