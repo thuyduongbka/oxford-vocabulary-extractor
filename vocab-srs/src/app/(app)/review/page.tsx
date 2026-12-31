@@ -54,6 +54,8 @@ export default function ReviewPage() {
   const [newWaiting, setNewWaiting] = useState(0);
   const [newPerDay, setNewPerDay] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  // the "Thẻ hôm nay" list under the progress bar
+  const [showToday, setShowToday] = useState(false);
 
   /** extra: how many new cards to allow beyond today's limit ("Học thêm") */
   const load = useCallback((extra = 0) => {
@@ -142,13 +144,22 @@ export default function ReviewPage() {
   const totalToday = doneToday + (queue?.length ?? 0) + waiting.length;
   const progressEl = totalToday > 0 && (
     <div className="space-y-1">
-      <div className="flex items-baseline justify-between text-sm text-slate-500">
+      <div className="flex items-baseline justify-between gap-2 text-sm text-slate-500">
         <span>
           Hôm nay: <b className="text-slate-900">{doneToday}</b>/{totalToday} lượt
         </span>
-        <span>
-          còn {queue?.length ?? 0}
-          {waiting.length > 0 && ` · ${waiting.length} chờ quay lại`}
+        <span className="flex items-baseline gap-3">
+          <span>
+            còn {queue?.length ?? 0}
+            {waiting.length > 0 && ` · ${waiting.length} chờ quay lại`}
+          </span>
+          <button
+            className="font-medium text-indigo-600 hover:text-indigo-700"
+            onClick={() => setShowToday((v) => !v)}
+            aria-expanded={showToday}
+          >
+            {showToday ? "Ẩn danh sách" : "📋 Thẻ hôm nay"}
+          </button>
         </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-slate-200">
@@ -157,6 +168,7 @@ export default function ReviewPage() {
           style={{ width: `${(doneToday / totalToday) * 100}%` }}
         />
       </div>
+      {showToday && <TodayCards queue={queue ?? []} waiting={waiting} now={now} doneCount={doneCount} />}
     </div>
   );
 
@@ -495,5 +507,123 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
         )}
       </div>
     </div>
+  );
+}
+
+interface Reviewed {
+  cardId: string;
+  kind: CardRow["kind"];
+  wordId: string;
+  headword: string;
+  meaning_vi: string;
+  times: number;
+  lastRating: number;
+  lastAt: string;
+}
+
+/** Today's cards at a glance: still to do, coming back soon, and already reviewed (from the server). */
+function TodayCards({ queue, waiting, now, doneCount }: { queue: Item[]; waiting: Item[]; now: number; doneCount: number }) {
+  const [tab, setTab] = useState<"left" | "waiting" | "done">(queue.length ? "left" : "done");
+  const [done, setDone] = useState<Reviewed[] | null>(null);
+  const [error, setError] = useState("");
+
+  // reload the reviewed list after every answer, while the panel is open
+  useEffect(() => {
+    let live = true;
+    api<{ items: Reviewed[] }>("/api/review/today")
+      .then((r) => live && setDone(r.items))
+      .catch((e) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [doneCount]);
+
+  const tabs = [
+    { id: "left" as const, label: "Còn lại", n: queue.length },
+    { id: "waiting" as const, label: "Chờ quay lại", short: "Chờ", n: waiting.length },
+    { id: "done" as const, label: "Đã ôn", n: done?.length ?? null },
+  ];
+  const when = (iso: string) => {
+    const sec = Math.max(0, Math.ceil((new Date(iso).getTime() - now) / 1000));
+    return sec >= 60 ? `sau ${Math.ceil(sec / 60)} phút` : sec > 0 ? `sau ${sec} giây` : "sắp tới";
+  };
+  const time = (iso: string) => new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+
+  const row = (key: string, headword: string, meaning: string, kind: CardRow["kind"], right: React.ReactNode) => (
+    <li key={key} className="flex items-center gap-3 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-slate-900">{headword}</p>
+        <p className="truncate text-xs text-slate-500">
+          {KIND_LABEL[kind]} · {meaning}
+        </p>
+      </div>
+      <span className="shrink-0 text-xs">{right}</span>
+    </li>
+  );
+
+  let list: React.ReactNode[] = [];
+  if (tab === "left") {
+    list = queue.map((it, i) =>
+      row(it.card.id, it.word.analysis.headword || it.word.phrase, it.word.analysis.meaning_vi, it.card.kind, (
+        <span className={i === 0 ? "font-semibold text-indigo-600" : "text-slate-400"}>{i === 0 ? "đang ôn" : `#${i + 1}`}</span>
+      )),
+    );
+  } else if (tab === "waiting") {
+    list = [...waiting]
+      .sort((a, b) => a.card.due.localeCompare(b.card.due))
+      .map((it) =>
+        row(it.card.id, it.word.analysis.headword || it.word.phrase, it.word.analysis.meaning_vi, it.card.kind, (
+          <span className="text-slate-500">{when(it.card.due)}</span>
+        )),
+      );
+  } else if (done) {
+    list = done.map((d) => {
+      const r = RATINGS[d.lastRating - 1];
+      return row(d.cardId, d.headword, d.meaning_vi, d.kind, (
+        <span className="flex items-center gap-2">
+          <span className="tabular-nums text-slate-400">
+            {time(d.lastAt)}
+            {d.times > 1 && ` · ${d.times} lần`}
+          </span>
+          <span className={`rounded-full px-2 py-0.5 font-medium ring-1 ${r.cls}`}>{r.label}</span>
+        </span>
+      ));
+    });
+  }
+
+  return (
+    <section className="mt-2 space-y-2 rounded-2xl bg-white p-2 ring-1 ring-slate-200/70">
+      <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-sm" role="tablist">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={`flex-1 whitespace-nowrap rounded-lg px-2 py-1 font-medium ${tab === t.id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+          >
+            {"short" in t ? (
+              <>
+                <span className="sm:hidden">{t.short}</span>
+                <span className="hidden sm:inline">{t.label}</span>
+              </>
+            ) : (
+              t.label
+            )}
+            {t.n !== null && <span className="ml-1 tabular-nums text-slate-400">{t.n}</span>}
+          </button>
+        ))}
+      </div>
+      {error && tab === "done" && <p className="px-2 text-sm text-red-600">{error}</p>}
+      {tab === "done" && !done && !error ? (
+        <p className="px-2 py-3 text-sm text-slate-400">Đang tải…</p>
+      ) : list.length === 0 ? (
+        <p className="px-2 py-3 text-center text-sm text-slate-400">
+          {tab === "left" ? "Hết thẻ cần ôn." : tab === "waiting" ? "Không có thẻ nào chờ quay lại." : "Hôm nay chưa ôn thẻ nào."}
+        </p>
+      ) : (
+        <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">{list}</ul>
+      )}
+    </section>
   );
 }
