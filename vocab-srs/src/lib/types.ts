@@ -114,6 +114,8 @@ export interface Deck {
   user_id: string;
   name: string;
   created_at: string;
+  /** the deck this one sits inside, or null/absent at the top level */
+  parent_id?: string | null;
 }
 
 export interface DeckWordRow {

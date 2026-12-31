@@ -295,38 +295,36 @@ function StudyCalendar({ daily, studyDays }: { daily: Report["daily"]; studyDays
           <span className="text-slate-400">Chạm hoặc rê chuột vào ô để xem ngày đó</span>
         )}
       </p>
-      <div className="flex gap-2" onMouseLeave={() => setHover(null)}>
-        <div className="grid shrink-0 grid-rows-7 gap-[3px] text-[10px] leading-none text-slate-400">
-          {["T2", "", "T4", "", "T6", "", "CN"].map((l, i) => (
-            <span key={i} className="flex h-3.5 items-center sm:h-4">
-              {l}
-            </span>
-          ))}
-        </div>
-        <div className="flex gap-[3px] overflow-x-auto">
-          {weeks.map((w, wi) => (
-            <div key={wi} className="grid grid-rows-7 gap-[3px]">
-              {w.map((c, di) =>
-                c ? (
-                  <button
-                    key={c.date}
-                    type="button"
-                    aria-label={`${dayLabel(c.date, true)}: ${c.reviews} lượt ôn`}
-                    onMouseEnter={() => setHover(c.date)}
-                    onFocus={() => setHover(c.date)}
-                    onClick={() => setHover(c.date)}
-                    className={`h-3.5 w-3.5 rounded-[3px] sm:h-4 sm:w-4 ${
-                      hover === c.date ? "ring-2 ring-slate-900 ring-offset-1" : ""
-                    }`}
-                    style={{ background: HEAT[heatLevel(c.reviews, max)] }}
-                  />
-                ) : (
-                  <span key={`pad-${di}`} className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                ),
-              )}
-            </div>
-          ))}
-        </div>
+      {/* one grid, filled column by column: weekday labels, then one column per week; cells grow to
+          fill the card up to 40px, so a month looks full and 90 days still fits a phone */}
+      <div
+        className="grid grid-flow-col grid-rows-7 gap-1"
+        style={{ gridTemplateColumns: `1.5rem repeat(${weeks.length}, minmax(0, 40px))` }}
+        onMouseLeave={() => setHover(null)}
+      >
+        {["T2", "", "T4", "", "T6", "", "CN"].map((l, i) => (
+          <span key={`label-${i}`} className="flex items-center text-[10px] leading-none text-slate-400">
+            {l}
+          </span>
+        ))}
+        {weeks.flatMap((w, wi) =>
+          w.map((c, di) =>
+            c ? (
+              <button
+                key={c.date}
+                type="button"
+                aria-label={`${dayLabel(c.date, true)}: ${c.reviews} lượt ôn`}
+                onMouseEnter={() => setHover(c.date)}
+                onFocus={() => setHover(c.date)}
+                onClick={() => setHover(c.date)}
+                className={`aspect-square w-full rounded-[4px] ${hover === c.date ? "ring-2 ring-slate-900 ring-offset-1" : ""}`}
+                style={{ background: HEAT[heatLevel(c.reviews, max)] }}
+              />
+            ) : (
+              <span key={`pad-${wi}-${di}`} className="aspect-square w-full" />
+            ),
+          ),
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
         {HEAT.map((c, i) => (

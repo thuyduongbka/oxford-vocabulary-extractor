@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { Rating, type Grade } from "ts-fsrs";
 import { jsonError, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { deckTreeWordIds } from "@/lib/decks";
 import { dueSummary, todayStats } from "@/lib/queue";
 import { applyReview, humanInterval, previewIntervals } from "@/lib/srs";
 
@@ -14,11 +15,11 @@ export async function GET(req: NextRequest) {
     const settings = await store.getSettings(userId);
     const now = new Date();
     const stats = await todayStats(userId, settings, now);
-    // ?deck=<id>: only that deck's words (same schedule and daily new-card limit)
+    // ?deck=<id>: only the words of that deck and its sub-decks (same schedule and daily new-card limit)
     const deckId = req.nextUrl.searchParams.get("deck");
     const deck = deckId ? await store.getDeck(deckId) : null;
     if (deckId && deck?.user_id !== userId) return NextResponse.json({ error: "Không tìm thấy bộ thẻ" }, { status: 404 });
-    const only = deck ? await store.deckWordIds(deck.id) : undefined;
+    const only = deck ? await deckTreeWordIds(deck) : undefined;
     // ?extra=N: N new cards beyond today's limit ("Học thêm")
     const extra = Math.min(100, Math.max(0, Math.floor(Number(req.nextUrl.searchParams.get("extra")) || 0)));
     const [cards, summary, due] = await Promise.all([

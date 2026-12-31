@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { addWordsToDecks } from "@/lib/decks";
+import { addWordsToDecks, deckTreeWordIds } from "@/lib/decks";
 import { newCardsForWord } from "@/lib/srs";
 
 /**
- * POST: add a shared deck to my notebook as my own deck with the same name. Words I don't have yet are
+ * POST: add a shared deck (with the words of its sub-decks) to my notebook as one deck of mine with the same name. Words I don't have yet are
  * added as references to the existing analyses (new cards, no AI call, nothing duplicated).
  */
 export async function POST(req: NextRequest, ctx: RouteContext<"/api/decks/[id]/copy">) {
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/decks/[id]/
     if (!source) return NextResponse.json({ error: "Không tìm thấy bộ thẻ" }, { status: 404 });
     if (source.user_id === userId) return NextResponse.json({ error: "Đây là bộ thẻ của bạn" }, { status: 400 });
 
-    const wordIds = (await store.getSharedWords(await store.deckWordIds(id))).map((w) => w.id);
+    const wordIds = (await store.getSharedWords(await deckTreeWordIds(source))).map((w) => w.id);
     const have = new Set((await store.getWords(userId, wordIds)).map((w) => w.id));
     const missing = wordIds.filter((w) => !have.has(w));
     const now = new Date();

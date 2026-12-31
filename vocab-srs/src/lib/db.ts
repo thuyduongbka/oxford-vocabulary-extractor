@@ -85,7 +85,10 @@ export interface Store {
   /** Creates the deck, or returns the user's existing deck with the same name (case-insensitive). */
   createDeck(deck: Deck): Promise<Deck>;
   renameDeck(userId: string, id: string, name: string): Promise<void>;
+  /** Sub-decks of a deleted deck move up to the top level. */
   deleteDeck(userId: string, id: string): Promise<void>;
+  /** Puts the deck inside `parentId`, or at the top level when null. Callers check for loops. */
+  setDeckParent(userId: string, id: string, parentId: string | null): Promise<void>;
   /** Every (deck, word) pair in this user's decks. */
   listDeckWords(userId: string): Promise<DeckWordRow[]>;
   deckWordIds(deckId: string): Promise<string[]>;
@@ -380,7 +383,11 @@ class SupabaseStore implements Store {
     this.check(res);
   }
   async deleteDeck(userId: string, id: string) {
+    // sub-decks move to the top level (the foreign key's on delete set null)
     this.check(await this.sb.from("decks").delete().eq("id", id).eq("user_id", userId));
+  }
+  async setDeckParent(userId: string, id: string, parentId: string | null) {
+    this.check(await this.sb.from("decks").update({ parent_id: parentId }).eq("id", id).eq("user_id", userId));
   }
   async listDeckWords(userId: string) {
     return this.check(await this.sb.from("deck_words").select("*").eq("user_id", userId)) as DeckWordRow[];
@@ -643,8 +650,17 @@ class LocalStore implements Store {
   }
   async deleteDeck(userId: string, id: string) {
     await this.mutate((d) => {
-      d.decks = (d.decks ?? []).filter((x) => !(x.id === id && x.user_id === userId));
+      const gone = (d.decks ?? []).some((x) => x.id === id && x.user_id === userId);
+      if (!gone) return;
+      d.decks = (d.decks ?? []).filter((x) => x.id !== id);
+      for (const x of d.decks) if (x.parent_id === id) x.parent_id = null;
       d.deckWords = (d.deckWords ?? []).filter((r) => r.deck_id !== id);
+    });
+  }
+  async setDeckParent(userId: string, id: string, parentId: string | null) {
+    await this.mutate((d) => {
+      const deck = (d.decks ?? []).find((x) => x.id === id && x.user_id === userId);
+      if (deck) deck.parent_id = parentId;
     });
   }
   async listDeckWords(userId: string) {

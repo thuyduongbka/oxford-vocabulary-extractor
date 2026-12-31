@@ -11,7 +11,7 @@ import { typeLabel } from "@/lib/wordType";
 
 interface Resp {
   words: Word[];
-  decks: { id: string; name: string }[];
+  decks: { id: string; name: string; parent_id?: string | null }[];
   deckIdsByWord: Record<string, string[]>;
 }
 
@@ -64,12 +64,28 @@ export default function WordsPage() {
     [words],
   );
 
+  // the chosen deck and every deck inside it, at any depth
+  const deckTree = useMemo(() => {
+    if (!deck || deck === NO_DECK || !data) return null;
+    const ids = new Set([deck]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const d of data.decks) {
+        if (d.parent_id && ids.has(d.parent_id) && !ids.has(d.id)) {
+          ids.add(d.id);
+          grew = true;
+        }
+      }
+    }
+    return ids;
+  }, [deck, data]);
+
   const filtered = useMemo(() => {
     if (!words || !data) return [];
     const s = q.trim().toLowerCase();
     return words.filter((w) => {
       const decks = data.deckIdsByWord[w.id] ?? [];
-      if (deck === NO_DECK ? decks.length > 0 : deck && !decks.includes(deck)) return false;
+      if (deck === NO_DECK ? decks.length > 0 : deckTree && !decks.some((d) => deckTree.has(d))) return false;
       if (type && typeKey(w.analysis.type) !== type) return false;
       if (cefr && !w.analysis.cefr?.toUpperCase().startsWith(cefr)) return false;
       return (
@@ -79,7 +95,7 @@ export default function WordsPage() {
         w.analysis.meaning_vi.toLowerCase().includes(s)
       );
     });
-  }, [words, data, q, deck, type, cefr]);
+  }, [words, data, q, deck, deckTree, type, cefr]);
 
   const filtering = Boolean(deck || type || cefr || q.trim());
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));

@@ -1,6 +1,7 @@
 import "server-only";
 import { cacheLife } from "next/cache";
 import { db } from "./db";
+import { deckTreeWordIds } from "./decks";
 
 export interface WordPreview {
   headword: string;
@@ -49,7 +50,7 @@ export async function deckPreview(id: string): Promise<DeckPreview | null> {
   const store = db();
   const deck = await store.getDeck(id);
   if (!deck) return null;
-  const ids = await store.deckWordIds(deck.id);
+  const ids = await deckTreeWordIds(deck);
   const words = await store.getSharedWords(ids.slice(0, 4));
   return {
     name: deck.name,
