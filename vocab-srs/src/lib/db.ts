@@ -92,6 +92,13 @@ export interface Store {
   addToDeck(rows: DeckWordRow[]): Promise<void>;
   removeFromDeck(userId: string, deckId: string, wordIds: string[]): Promise<void>;
 
+  /** The token of the user's shared report link, or null when sharing is off. */
+  getReportShare(userId: string): Promise<string | null>;
+  /** Replaces the user's report link with `token`, or turns sharing off when it is null. */
+  setReportShare(userId: string, token: string | null): Promise<void>;
+  /** Whose report a shared link shows. */
+  reportShareUser(token: string): Promise<string | null>;
+
   /** All devices, or only one user's when `userId` is given. */
   listPushSubs(userId?: string): Promise<PushSub[]>;
   addPushSub(sub: PushSub): Promise<void>;
@@ -394,6 +401,23 @@ class SupabaseStore implements Store {
     );
   }
 
+  async getReportShare(userId: string) {
+    const row = this.check(
+      await this.sb.from("report_shares").select("token").eq("user_id", userId).maybeSingle(),
+    ) as { token: string } | null;
+    return row?.token ?? null;
+  }
+  async setReportShare(userId: string, token: string | null) {
+    if (token) this.check(await this.sb.from("report_shares").upsert({ user_id: userId, token, created_at: new Date().toISOString() }, { onConflict: "user_id" }));
+    else this.check(await this.sb.from("report_shares").delete().eq("user_id", userId));
+  }
+  async reportShareUser(token: string) {
+    const row = this.check(
+      await this.sb.from("report_shares").select("user_id").eq("token", token).maybeSingle(),
+    ) as { user_id: string } | null;
+    return row?.user_id ?? null;
+  }
+
   async listPushSubs(userId?: string) {
     let q = this.sb.from("push_subscriptions").select("endpoint,user_id,subscription");
     if (userId) q = q.eq("user_id", userId);
@@ -421,6 +445,8 @@ interface LocalData {
   cards: CardRow[];
   logs: ReviewLogRow[];
   push: PushSub[];
+  /** user id -> report link token */
+  reportShares?: Record<string, string>;
 }
 
 class LocalStore implements Store {
@@ -645,6 +671,21 @@ class LocalStore implements Store {
         (r) => !(r.user_id === userId && r.deck_id === deckId && set.has(r.word_id)),
       );
     });
+  }
+
+  async getReportShare(userId: string) {
+    return (await this.read()).reportShares?.[userId] ?? null;
+  }
+  async setReportShare(userId: string, token: string | null) {
+    await this.mutate((d) => {
+      d.reportShares ??= {};
+      if (token) d.reportShares[userId] = token;
+      else delete d.reportShares[userId];
+    });
+  }
+  async reportShareUser(token: string) {
+    const shares = (await this.read()).reportShares ?? {};
+    return Object.keys(shares).find((u) => shares[u] === token) ?? null;
   }
 
   async listPushSubs(userId?: string) {
