@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api } from "@/lib/client";
 import type { Mastery, Report } from "@/lib/report";
 import { CARD_KINDS, KIND_LABEL } from "@/lib/kinds";
+import { MASTERY } from "@/lib/mastery";
 
 export const RANGES = [
   { days: 7, label: "7 ngày" },
@@ -37,12 +38,6 @@ const C_OK = "#4f46e5";
 const C_FORGOT = "#f59e0b";
 
 // one hue, light → dark, for an ordered scale
-const MASTERY: { id: Mastery; label: string; color: string; hint: string }[] = [
-  { id: "new", label: "Chưa học", color: "#e0e7ff", hint: "chưa ôn thẻ nào" },
-  { id: "learning", label: "Đang học", color: "#a5b4fc", hint: "còn thẻ mới hoặc vừa quên" },
-  { id: "known", label: "Đã nhớ", color: "#6366f1", hint: "mọi thẻ đã vào lịch ôn" },
-  { id: "mature", label: "Thuộc lâu", color: "#3730a3", hint: "nhớ được từ 3 tuần trở lên" },
-];
 
 const KINDS = CARD_KINDS.map((id) => ({ id, label: KIND_LABEL[id] }));
 

@@ -1,16 +1,14 @@
 import "server-only";
 import { db } from "./db";
 import { CARD_KINDS } from "./kinds";
+import { cardsByWord, type Mastery, wordMastery } from "./mastery";
 import { startOfDayIn } from "./time";
-import type { CardKind, CardRow, Settings } from "./types";
+import type { CardKind, Settings } from "./types";
 
 const DAY = 86_400_000;
 /** Ratings 2-4 (Hard/Good/Easy) mean the learner remembered; 1 (Again) means they forgot. */
 const remembered = (rating: number) => rating > 1;
-/** A card whose memory lasts three weeks or more counts as solidly learned. */
-const MATURE_DAYS = 21;
-
-export type Mastery = "new" | "learning" | "known" | "mature";
+export type { Mastery } from "./mastery";
 
 export interface Report {
   /** Who the report is about: what the learner chose to show, never the email. */
@@ -25,12 +23,6 @@ export interface Report {
   hardest: { id: string; phrase: string; meaning_vi: string; lapses: number }[];
   /** Cards due on each of the next 7 days; the first day includes overdue cards. */
   forecast: { date: string; cards: number }[];
-}
-
-function cardMastery(c: CardRow): Mastery {
-  if (c.state === 0) return "new";
-  if (c.state === 2) return c.fsrs.stability >= MATURE_DAYS ? "mature" : "known";
-  return "learning"; // learning or relearning
 }
 
 export async function buildReport(userId: string, settings: Settings, days: number, now = new Date()): Promise<Report> {
@@ -99,23 +91,13 @@ export async function buildReport(userId: string, settings: Settings, days: numb
   const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : null);
 
   // --- word mastery and the hardest words ---
-  const cardsByWord = new Map<string, CardRow[]>();
-  for (const c of cards) cardsByWord.set(c.word_id, [...(cardsByWord.get(c.word_id) ?? []), c]);
+  const byWord = cardsByWord(cards);
   const mastery: Record<Mastery, number> = { new: 0, learning: 0, known: 0, mature: 0 };
   const hardest: Report["hardest"] = [];
   for (const w of words) {
-    const wc = cardsByWord.get(w.id) ?? [];
+    const wc = byWord.get(w.id) ?? [];
     if (wc.length === 0) continue;
-    const levels = wc.map(cardMastery);
-    // never studied → new; any card not yet in review (new or learning) → learning; else its weakest card
-    const level: Mastery = levels.every((m) => m === "new")
-      ? "new"
-      : levels.some((m) => m === "new" || m === "learning")
-        ? "learning"
-        : levels.every((m) => m === "mature")
-          ? "mature"
-          : "known";
-    mastery[level]++;
+    mastery[wordMastery(wc)]++;
     const lapses = wc.reduce((n, c) => n + (c.fsrs.lapses ?? 0), 0);
     if (lapses > 0) hardest.push({ id: w.id, phrase: w.phrase, meaning_vi: w.analysis.meaning_vi, lapses });
   }

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DeckPicker } from "@/components/DeckPicker";
 import { WordsTabs } from "@/components/WordsTabs";
 import { api } from "@/lib/client";
+import { MASTERY, type Mastery } from "@/lib/mastery";
 import type { Word } from "@/lib/types";
 import { typeLabel } from "@/lib/wordType";
 
@@ -13,11 +14,26 @@ interface Resp {
   words: Word[];
   decks: { id: string; name: string; parent_id?: string | null }[];
   deckIdsByWord: Record<string, string[]>;
+  masteryByWord: Record<string, Mastery>;
+}
+
+const MASTERY_OF = new Map(MASTERY.map((m) => [m.id, m]));
+
+/** How well the word is known: a dot in the level's color, and its name from the sm breakpoint on. */
+function MasteryBadge({ level }: { level: Mastery }) {
+  const m = MASTERY_OF.get(level)!;
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500" title={`${m.label}: ${m.hint}`}>
+      <span className="h-2.5 w-2.5 rounded-full ring-1 ring-indigo-200" style={{ background: m.color }} aria-hidden />
+      <span className="hidden w-16 sm:inline">{m.label}</span>
+      <span className="sr-only sm:hidden">{m.label}</span>
+    </span>
+  );
 }
 
 const NO_DECK = "__none";
 const CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"];
-const PAGE_SIZE = 30;
+const PAGE_SIZE = 50;
 
 /** AI writes types freely ("Idiom", "phrasal verb"), so group them case-insensitively. */
 const typeKey = (t: string) => t.trim().toLowerCase();
@@ -30,6 +46,7 @@ export default function WordsPage() {
   const [deck, setDeck] = useState(params.get("deck") ?? "");
   const [type, setType] = useState("");
   const [cefr, setCefr] = useState("");
+  const [level, setLevel] = useState<Mastery | "">("");
   const [page, setPage] = useState(1);
   /** multi-select: words chosen across pages */
   const [selecting, setSelecting] = useState(false);
@@ -88,6 +105,7 @@ export default function WordsPage() {
       if (deck === NO_DECK ? decks.length > 0 : deckTree && !decks.some((d) => deckTree.has(d))) return false;
       if (type && typeKey(w.analysis.type) !== type) return false;
       if (cefr && !w.analysis.cefr?.toUpperCase().startsWith(cefr)) return false;
+      if (level && (data.masteryByWord[w.id] ?? "new") !== level) return false;
       return (
         !s ||
         w.phrase.toLowerCase().includes(s) ||
@@ -95,9 +113,9 @@ export default function WordsPage() {
         w.analysis.meaning_vi.toLowerCase().includes(s)
       );
     });
-  }, [words, data, q, deck, deckTree, type, cefr]);
+  }, [words, data, q, deck, deckTree, type, cefr, level]);
 
-  const filtering = Boolean(deck || type || cefr || q.trim());
+  const filtering = Boolean(deck || type || cefr || level || q.trim());
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const shown = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
@@ -173,7 +191,7 @@ export default function WordsPage() {
       />
 
       {data && data.words.length > 0 && (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <select
             className={`select min-w-0 ${deck ? "select-on" : ""}`}
             value={deck}
@@ -190,6 +208,22 @@ export default function WordsPage() {
               </option>
             ))}
             <option value={NO_DECK}>Chưa vào bộ nào</option>
+          </select>
+          <select
+            className={`select min-w-0 ${level ? "select-on" : ""}`}
+            value={level}
+            onChange={(e) => {
+              setLevel(e.target.value as Mastery | "");
+              setPage(1);
+            }}
+            aria-label="Lọc theo mức độ thuộc"
+          >
+            <option value="">Mức độ thuộc</option>
+            {MASTERY.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
           </select>
           {levels.length > 0 && (
             <select
@@ -251,6 +285,7 @@ export default function WordsPage() {
                   setDeck("");
                   setType("");
                   setCefr("");
+                  setLevel("");
                   setQ("");
                   setPage(1);
                 }}
@@ -309,45 +344,84 @@ export default function WordsPage() {
         <p className="py-8 text-center text-slate-500">{words.length ? "Không có từ nào khớp." : "Chưa có từ nào."}</p>
       )}
       {filtered.length > 0 && (
+        // a phone shows only the colored dot, so say what the colors mean
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 sm:hidden">
+          {MASTERY.map((m) => (
+            <span key={m.id} className="flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full ring-1 ring-indigo-200" style={{ background: m.color }} aria-hidden />
+              {m.label}
+            </span>
+          ))}
+        </p>
+      )}
+      {filtered.length > 0 && (
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/70">
           {shown.map((w) => {
-            const decks = (data?.deckIdsByWord[w.id] ?? []).map((id) => deckName.get(id)).filter(Boolean);
+            const decks = (data?.deckIdsByWord[w.id] ?? [])
+              .map((id) => ({ id, name: deckName.get(id) }))
+              .filter((d): d is { id: string; name: string } => Boolean(d.name));
             const on = selected.has(w.id);
-            const row = `flex w-full items-center gap-3 px-4 py-3 text-left ${on ? "bg-indigo-50" : "hover:bg-slate-50"}`;
-            const body = (
-              <>
-                {selecting && (
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border text-xs ${
-                      on ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300 bg-white"
-                    }`}
-                    aria-hidden
-                  >
-                    {on && "✓"}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">{w.analysis.headword || w.phrase}</p>
-                  <p className="truncate text-sm text-slate-500">{w.analysis.meaning_vi}</p>
-                  {decks.length > 0 && <p className="truncate text-xs text-indigo-600">{decks.join(" · ")}</p>}
-                </div>
-                {w.analysis.cefr && (
-                  <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700">
-                    {w.analysis.cefr}
-                  </span>
-                )}
-              </>
+            // the word's decks: links to the deck (plain text while selecting, the row is one button then)
+            const deckLinks = decks.map((d) =>
+              selecting ? (
+                <span key={d.id} className="px-1.5 py-0.5 text-slate-500">
+                  {d.name}
+                </span>
+              ) : (
+                <Link
+                  key={d.id}
+                  href={`/decks/${d.id}`}
+                  className="rounded bg-indigo-50 px-1.5 py-0.5 text-indigo-700 hover:bg-indigo-100"
+                >
+                  {d.name}
+                </Link>
+              ),
+            );
+            const headword = w.analysis.headword || w.phrase;
+            const meaning = w.analysis.meaning_vi;
+            // the phrase and its whole meaning, wrapping onto more lines when long (never cut)
+            const word = (
+              <span className="block break-words">
+                <span className="font-medium text-slate-900">{headword}</span>
+                <span className="text-sm text-slate-500"> · {meaning}</span>
+              </span>
             );
             return (
-              <li key={w.id}>
+              <li key={w.id} className={`flex items-center gap-3 px-4 py-2 ${on ? "bg-indigo-50" : "hover:bg-slate-50"}`}>
                 {selecting ? (
-                  <button type="button" className={row} onClick={() => toggle(w.id)} aria-pressed={on}>
-                    {body}
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    onClick={() => toggle(w.id)}
+                    aria-pressed={on}
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border text-xs ${
+                        on ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300 bg-white"
+                      }`}
+                      aria-hidden
+                    >
+                      {on && "✓"}
+                    </span>
+                    <span className="min-w-0 flex-1">{word}</span>
                   </button>
                 ) : (
-                  <Link href={`/words/${w.id}`} className={row}>
-                    {body}
-                  </Link>
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/words/${w.id}`} className="block">
+                      {word}
+                    </Link>
+                    {/* on a phone the decks go under the word */}
+                    {decks.length > 0 && <div className="mt-1 flex flex-wrap gap-1 text-xs sm:hidden">{deckLinks}</div>}
+                  </div>
+                )}
+                {decks.length > 0 && (
+                  <div className="hidden max-w-[35%] shrink-0 flex-wrap justify-end gap-1 text-xs sm:flex">
+                    {deckLinks}
+                  </div>
+                )}
+                <MasteryBadge level={data?.masteryByWord[w.id] ?? "new"} />
+                {w.analysis.cefr && (
+                  <span className="w-7 shrink-0 text-center text-xs font-medium text-amber-700">{w.analysis.cefr}</span>
                 )}
               </li>
             );

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, requireUser } from "@/lib/auth";
 import { AlreadySavedError, db } from "@/lib/db";
 import { addWordsToDecks, resolveDecks } from "@/lib/decks";
+import { cardsByWord, type Mastery, wordMastery } from "@/lib/mastery";
 import { newCardsForWord } from "@/lib/srs";
 import { AnalysisSchema, type SharedWord } from "@/lib/types";
 
@@ -10,14 +11,17 @@ export async function GET(req: NextRequest) {
   if (userId instanceof NextResponse) return userId;
   try {
     const store = db();
-    const [words, decks, links] = await Promise.all([
+    const [words, decks, links, cards] = await Promise.all([
       store.listWords(userId),
       store.listDecks(userId),
       store.listDeckWords(userId),
+      store.listCards(userId),
     ]);
     const deckIdsByWord: Record<string, string[]> = {};
     for (const l of links) (deckIdsByWord[l.word_id] ??= []).push(l.deck_id);
-    return NextResponse.json({ words, decks, deckIdsByWord });
+    const masteryByWord: Record<string, Mastery> = {};
+    for (const [wordId, wc] of cardsByWord(cards)) masteryByWord[wordId] = wordMastery(wc);
+    return NextResponse.json({ words, decks, deckIdsByWord, masteryByWord });
   } catch (e) {
     return jsonError(e);
   }
