@@ -93,6 +93,25 @@ function diffWords(expected: string, given: string): { word: string; ok: boolean
   return out;
 }
 
+/**
+ * The answer with its letters hidden, one blank per word: level 1 hides every letter
+ * ("give up" -> "____ __"), level 2 shows each word's first letter ("g___ u_"). Punctuation stays.
+ */
+function hintMask(answer: string, level: number) {
+  return answer
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => {
+      let first = level >= 2;
+      return w.replace(/[\p{L}\p{N}]/gu, (ch) => {
+        if (!first) return "_";
+        first = false;
+        return ch;
+      });
+    })
+    .join("   ");
+}
+
 function norm(s: string) {
   return s.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -339,6 +358,8 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
   const [grade, setGrade] = useState<Grade | null>(null);
   const [grading, setGrading] = useState(false);
   const [gradeError, setGradeError] = useState("");
+  /** 0 no hint yet, 1 blanks for each word, 2 their first letters */
+  const [hint, setHint] = useState(0);
 
   const typing = card.kind !== "recognition";
   // dictation and order: an example sentence; order: its words, shuffled, and the ones picked so far
@@ -359,18 +380,26 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
   // AI grading is for the cloze answer; the other typed cards have one exact answer, shown word by word
   const canAskAI = card.kind === "cloze";
   const showDiff = (listening || isOrder) && given.trim() !== "" && !exactMatch;
-  // The rating Enter picks on a typed card: Nhớ when right, Khó when the AI says almost, Quên otherwise.
+  // hints are for the cards with a typed answer
+  const canHint = typing && !isOrder;
+  const nextHint = useCallback(() => {
+    if (canHint && !revealed) setHint((h) => Math.min(2, h + 1));
+  }, [canHint, revealed]);
+  // The rating Enter picks on a typed card: Nhớ when right (Khó when a hint helped), Khó when the AI says
+  // almost, Quên otherwise.
   const defaultRating = !typing
     ? null
-    : exactMatch || grade?.verdict === "correct"
+    : (exactMatch || grade?.verdict === "correct") && !hint
       ? 3
-      : grade?.verdict === "almost"
+      : exactMatch || grade?.verdict === "correct" || grade?.verdict === "almost"
         ? 2
         : 1;
   const defaultNote = !typing
     ? ""
     : exactMatch
-      ? "Gõ đúng"
+      ? hint
+        ? "Đúng nhờ gợi ý"
+        : "Gõ đúng"
       : grade?.verdict === "correct"
         ? "AI chấm đúng"
         : grade?.verdict === "almost"
@@ -401,12 +430,18 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
   }, [replayText, wordOnly]);
 
   // Keyboard shortcuts on desktop: Space/Enter to reveal, 1-4 to rate, Enter for "Quên" when a typed answer is wrong,
-  // Ctrl+Space to hear it again (also while typing).
+  // Ctrl+Space to hear it again, Ctrl+G for a hint (both also while typing).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.ctrlKey && e.code === "Space") {
         e.preventDefault();
         replay();
+        return;
+      }
+      if (e.ctrlKey && e.code === "KeyG") {
+        // the browser's "find next" otherwise
+        e.preventDefault();
+        nextHint();
         return;
       }
       if ((e.target as HTMLElement)?.tagName === "TEXTAREA" || (e.target as HTMLElement)?.tagName === "INPUT") return;
@@ -428,7 +463,7 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, defaultRating, onAnswer, replay, isOrder]);
+  }, [revealed, defaultRating, onAnswer, replay, nextHint, isOrder]);
 
   function reveal() {
     setRevealed(true);
@@ -570,6 +605,11 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
             disabled={revealed}
           />
         )}
+        {canHint && hint > 0 && !revealed && (
+          <p className="whitespace-pre-wrap break-words rounded-xl bg-amber-50 px-3 py-2 text-center font-mono text-lg tracking-widest text-amber-900">
+            {hintMask(expected, hint)}
+          </p>
+        )}
 
         {/* ---------- Back ---------- */}
         {revealed && (
@@ -650,9 +690,22 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
       {/* ---------- Actions ---------- */}
       <div className="sticky bottom-20 z-10 sm:bottom-4">
         {!revealed ? (
-          <button className="btn-primary w-full py-3.5 text-lg shadow-lg" onClick={reveal}>
-            Xem đáp án
-          </button>
+          <div className="flex gap-2">
+            {canHint && (
+              <button
+                className="btn-ghost shrink-0 bg-white px-4 shadow-lg disabled:opacity-60"
+                onClick={nextHint}
+                disabled={hint >= 2}
+                title="Ctrl + G"
+              >
+                💡 {hint === 0 ? "Gợi ý" : hint === 1 ? "Chữ đầu" : "Hết gợi ý"}
+                <span className="ml-1 hidden text-xs font-normal text-slate-400 sm:inline">Ctrl+G</span>
+              </button>
+            )}
+            <button className="btn-primary min-w-0 flex-1 py-3.5 text-lg shadow-lg" onClick={reveal}>
+              Xem đáp án
+            </button>
+          </div>
         ) : (
           <div className="space-y-1 rounded-2xl bg-white/90 p-1 shadow-lg backdrop-blur">
             <div className="grid grid-cols-4 gap-2">
