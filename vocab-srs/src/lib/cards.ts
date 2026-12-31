@@ -3,7 +3,7 @@ import { db } from "./db";
 import { KIND_DELAY_DAYS, newCardsForWord } from "./srs";
 import type { CardKind, Settings } from "./types";
 
-const CARD_KINDS_VERSION = 2;
+const CARD_KINDS_VERSION = 3;
 
 /**
  * Words saved before a card type existed get a card of that type, once per user. The new cards

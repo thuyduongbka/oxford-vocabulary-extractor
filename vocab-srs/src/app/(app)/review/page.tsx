@@ -8,6 +8,7 @@ import { SpeakButton } from "@/components/SpeakButton";
 import { api, speak, youtubeLabel } from "@/lib/client";
 import { KIND_LABEL } from "@/lib/kinds";
 import type { CardRow, Grade, Word } from "@/lib/types";
+import { typeLabel } from "@/lib/wordType";
 
 interface Item {
   card: CardRow;
@@ -110,6 +111,13 @@ function hintMask(answer: string, level: number) {
       });
     })
     .join("   ");
+}
+
+/** A typed phrase compared with placeholders written either way: somebody/someone = sb, something = sth. */
+function phraseKey(s: string) {
+  return norm(s)
+    .replace(/\b(somebody|someone)\b/g, "sb")
+    .replace(/\bsomething\b/g, "sth");
 }
 
 function norm(s: string) {
@@ -371,15 +379,24 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
   const listening = card.kind === "dictation" || card.kind === "listen";
   const wordOnly = card.kind === "listen";
   const isOrder = card.kind === "order";
+  // recall: the Vietnamese meaning is shown, the English word or phrase is typed
+  const isRecall = card.kind === "recall";
   const heard = wordOnly ? { en: bareHeadword(a.headword), vi: "" } : sentence;
-  const fullAnswer = card.kind === "cloze" ? a.cloze.sentence.replace(/_{2,}/, a.cloze.answer) : heard.en;
+  const fullAnswer =
+    card.kind === "cloze" ? a.cloze.sentence.replace(/_{2,}/, a.cloze.answer) : isRecall ? a.headword : heard.en;
   const expected = card.kind === "cloze" ? a.cloze.answer : fullAnswer;
   // what the learner answered: typed text, or the picked words in order
   const given = isOrder ? picked.map((i) => tokens[i]).join(" ") : typed;
-  const exactMatch = typing && given.trim() !== "" && norm(given) === norm(expected);
+  // a recalled phrase is right with or without its placeholders ("manage to do sth" or "manage to"),
+  // and with them written either way ("somebody's" or "sb's")
+  const exactMatch =
+    typing &&
+    given.trim() !== "" &&
+    (norm(given) === norm(expected) ||
+      (isRecall && [expected, bareHeadword(expected)].some((x) => phraseKey(given) === phraseKey(x))));
   // AI grading is for the cloze answer; the other typed cards have one exact answer, shown word by word
   const canAskAI = card.kind === "cloze";
-  const showDiff = (listening || isOrder) && given.trim() !== "" && !exactMatch;
+  const showDiff = (listening || isOrder || isRecall) && given.trim() !== "" && !exactMatch;
   // hints are for the cards with a typed answer
   const canHint = typing && !isOrder;
   const nextHint = useCallback(() => {
@@ -502,6 +519,20 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
           </div>
         )}
 
+        {isRecall && (
+          <div className="space-y-2 py-4 text-center">
+            <p className="text-sm text-slate-500">Gõ từ tiếng Anh có nghĩa:</p>
+            <p className="text-2xl font-semibold leading-snug text-slate-900">{a.meaning_vi}</p>
+            {a.type && <p className="text-sm text-slate-400">{typeLabel(a.type)}</p>}
+            {revealed && (
+              <p className="flex items-center justify-center gap-1">
+                {a.ipa && <span className="font-mono text-slate-500">{a.ipa}</span>}
+                <SpeakButton text={a.headword} />
+              </p>
+            )}
+          </div>
+        )}
+
         {card.kind === "cloze" && (
           <div className="space-y-3 py-2">
             <p className="text-xl leading-relaxed">
@@ -590,7 +621,13 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
             className="input resize-none"
             rows={card.kind === "dictation" ? 2 : 1}
             placeholder={
-              card.kind === "cloze" ? "Gõ phần còn thiếu…" : wordOnly ? "Gõ từ bạn nghe được…" : "Gõ lại câu bạn nghe được…"
+              card.kind === "cloze"
+                ? "Gõ phần còn thiếu…"
+                : isRecall
+                  ? "Gõ từ tiếng Anh…"
+                  : wordOnly
+                    ? "Gõ từ bạn nghe được…"
+                    : "Gõ lại câu bạn nghe được…"
             }
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
@@ -636,7 +673,7 @@ function ReviewCard({ item, onAnswer }: { item: Item; onAnswer: (rating: number)
                   <SpeakButton text={fullAnswer} />
                 </div>
                 {showDiff && (
-                  <p className="text-xs text-slate-500">Chữ tô vàng là chỗ bạn {isOrder ? "xếp sai" : "nghe sót hoặc gõ sai"}.</p>
+                  <p className="text-xs text-slate-500">Chữ tô vàng là chỗ bạn {isOrder ? "xếp sai" : listening ? "nghe sót hoặc gõ sai" : "gõ sai"}.</p>
                 )}
                 {canAskAI && given.trim() && !exactMatch && !grade && (
                   <button className="btn-ghost w-full text-sm" onClick={askAI} disabled={grading}>

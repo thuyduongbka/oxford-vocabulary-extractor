@@ -63,7 +63,7 @@ export type Grade = z.infer<typeof GradeSchema>;
 
 // ---------- Stored data ----------
 
-export type CardKind = "recognition" | "cloze" | "dictation" | "listen" | "order";
+export type CardKind = "recognition" | "recall" | "cloze" | "dictation" | "listen" | "order";
 
 export interface User {
   id: string;
@@ -183,7 +183,7 @@ export interface Settings {
   lastWordSlot?: string;
   /** Recently pushed word ids, newest first, so the same word doesn't come back too soon. */
   recentWordIds?: string[];
-  /** 2 once dictation, listen and order cards were added to the words saved before those types existed */
+  /** Card types added to the words saved before those types existed: 2 dictation, listen and order; 3 recall */
   cardKinds?: number;
 
   /** Shown at the top of the study report and its shared link (never the email). */

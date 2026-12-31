@@ -37,7 +37,7 @@ export function fromFsrsState(s: FsrsState): Card {
  * Each saved phrase becomes one card per type. The harder types are released later
  * so you don't meet the same phrase several times on the first day.
  */
-export const KIND_DELAY_DAYS: Record<CardKind, number> = { recognition: 0, listen: 1, cloze: 1, dictation: 2, order: 3 };
+export const KIND_DELAY_DAYS: Record<CardKind, number> = { recognition: 0, recall: 2, listen: 1, cloze: 1, dictation: 2, order: 3 };
 
 /** `kinds`: only these types (to add a new type to an older word); `now`: when the word was saved. */
 export function newCardsForWord(
