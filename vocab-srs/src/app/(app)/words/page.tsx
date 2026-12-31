@@ -403,20 +403,18 @@ export default function WordsPage() {
                     >
                       {on && "✓"}
                     </span>
-                    <span className="min-w-0 flex-1">{word}</span>
+                    <span className="min-w-0 flex-1">
+                      {word}
+                      {decks.length > 0 && <span className="mt-1 flex flex-wrap gap-1 text-xs">{deckLinks}</span>}
+                    </span>
                   </button>
                 ) : (
                   <div className="min-w-0 flex-1">
                     <Link href={`/words/${w.id}`} className="block">
                       {word}
                     </Link>
-                    {/* on a phone the decks go under the word */}
-                    {decks.length > 0 && <div className="mt-1 flex flex-wrap gap-1 text-xs sm:hidden">{deckLinks}</div>}
-                  </div>
-                )}
-                {decks.length > 0 && (
-                  <div className="hidden max-w-[35%] shrink-0 flex-wrap justify-end gap-1 text-xs sm:flex">
-                    {deckLinks}
+                    {/* the decks go under the word; the right side is only the mastery and the level */}
+                    {decks.length > 0 && <div className="mt-1 flex flex-wrap gap-1 text-xs">{deckLinks}</div>}
                   </div>
                 )}
                 <MasteryBadge level={data?.masteryByWord[w.id] ?? "new"} />
